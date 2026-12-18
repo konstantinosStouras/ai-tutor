@@ -13,11 +13,14 @@ Routes work without web-server rewrites:
 - `/ai-tutor/` — Google sign-in, then the authorized dashboard.
 - `/ai-tutor/#/create` — instructor setup.
 - `/ai-tutor/#/admin/MODULE_ID` — separate instructor administration.
+- Append `/materials`, `/build`, `/quality` or `/publish` to the administration route to open a workflow step. Serve the whole frontend including studio.js, folders.js, studio.css and dropbox.html.
 - `/ai-tutor/bmgt41040` — student link, initially derived from the module code. Instructors can edit its ending in **Preview & publication**. Previous endings and legacy `#/t/MODULE_ID` links continue to open the same tutor after authorization. The site's root 404 handler forwards clean paths to the tutor app on GitHub Pages.
 - `/ai-tutor/#/preview/MODULE_ID` — authorized instructor draft preview.
 - `/ai-tutor/#/privacy/MODULE_ID` — recording, retention, export and erasure details.
 
-`config.js` contains public Firebase identifiers and an App Check public site key.
+`config.js` contains public Firebase identifiers, the Dropbox OAuth app key and an App Check public site key.
+For Dropbox, use the app folder under Apps/Stouras Module Tutor. Enter `/` or a path such as `/OIM` inside that folder.
+The Google Drive option requests read-only Drive access and scans the folder link provided. Review selections before import.
 Never place an AI provider key or service account credential in frontend files.
 The backend is maintained separately in `ai-tutor-backend`.
 

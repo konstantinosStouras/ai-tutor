@@ -442,6 +442,10 @@ form > button {
   border-radius: 5px;
   margin-top: 15px;
 }
+.sources, .source-card, .source-chip, #source-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .source-chip {
   font-size: 12px;
   padding: 6px 10px;

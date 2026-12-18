@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Return to Module Tutor</title>
+  </head>
+  <body>
+    <p>Return to the tutor to finish connecting Dropbox.</p>
+    <script>
+      const query = new URLSearchParams(location.search);
+      history.replaceState(null, "", location.pathname);
+      if (window.opener) {
+        window.opener.postMessage(
+          { type: "tutor-dropbox", code: query.get("code"), state: query.get("state") },
+          location.origin,
+        );
+        window.close();
+      }
+    </script>
+  </body>
+</html>

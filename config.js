@@ -1,5 +1,7 @@
 // Public Firebase web configuration only. Never place provider keys here.
 window.TUTOR_CONFIG = {
+  // Public Dropbox OAuth app key. Never put a client secret here.
+  dropboxAppKey: "1qo2u2tnujxowdm",
   backendReady: true,
   firebase: {
     apiKey: "AIzaSyBex83esAV_kEnjR4Zr7_HFUQartP3cfiQ",

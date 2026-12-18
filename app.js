@@ -1,3 +1,5 @@
+import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261218";
+import { folderFields, bindFolders } from "./folders.js?v=20261218";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -122,6 +124,7 @@ function answerSources(answer) {
   ).join("")}</aside>`;
 }
 function shell(content, selected = null, student = false) {
+  if ($("#source").open) $("#source").close();
   sidebarEvents.abort();
   sidebarEvents = new AbortController();
   const visible = student
@@ -158,6 +161,7 @@ function dashboard() {
       `<div class="empty">${state.user.instructor ? "Create your first module tutor to get started." : "No modules are available yet. Ask your instructor to enroll the Google account you used to sign in."}</div>`
     }</div>${state.user.admin ? `<section class="card" style="margin-top:24px"><h2>Platform administration</h2><p>Role grants are recorded in the audit log.</p><form id="roles" class="form"><label>Google account email<input name="email" type="email" required></label><label>Role<select name="role"><option value="instructor">Instructor</option><option value="student">Student (revoke instructor role)</option><option value="admin">Platform administrator</option></select></label><button class="primary">Save role grant</button></form></section>` : ""}`,
   );
+  if (state.user.instructor) $(".cards").insertAdjacentHTML("beforebegin", reminder);
   document.querySelectorAll(".cards .card").forEach((card, index) => {
     const m = state.modules[index];
     if (!m.manage) {
@@ -213,7 +217,7 @@ function details(c = {}) {
 function create() {
   if (!state.user.instructor) throw Error("Instructor invitation required.");
   shell(
-    `<h1>Create a module tutor</h1><p class="muted">Start with your module. Your progress is saved as a draft. GPT-6.2 Sol is the recommended default when available on your OpenAI connection; Astra remains available for advanced reasoning.</p><div class="stepper"><span class="active">1 Module details</span><span>2 Materials</span><span>3 Provider</span><span>4 Behavior</span><span>5 Publish</span></div><form id="create" class="form card">${details()}<button class="primary">Save draft & add materials →</button></form>`,
+    `<h1>Create a module tutor</h1><p class="muted">Start with your module. Your progress is saved as a draft. GPT-6.2 Sol is the recommended default when available on your OpenAI connection; Astra remains available for advanced reasoning.</p><p>Add materials, build the index, test the draft and publish when ready.</p><form id="create" class="form card">${details()}<button class="primary">Save draft & add materials →</button></form>`,
   );
   $("#create").onsubmit = (e) => {
     e.preventDefault();
@@ -229,35 +233,47 @@ function create() {
 }
 const tabs = [
   ["overview", "Overview"],
-  ["materials", "Materials"],
   ["behavior", "Tutor behavior"],
   ["provider", "Provider & model"],
   ["access", "Student access"],
   ["conversations", "Conversations"],
   ["analytics", "Analytics"],
   ["privacy", "Privacy & retention"],
-  ["publish", "Preview & publication"],
 ];
 async function admin(m, tab = "overview") {
   if (!m.manage) throw Error("You cannot manage this module.");
   const c = m.draft;
+  const sequence = renderSequence;
+  let panel, review;
+  if (tab === "build" || tab === "quality")
+    panel = await studio(m, tab, { api, esc, run, render, notify });
   let content = "";
   if (tab === "overview")
     content = `<form id="draft" class="card form">${details(c)}<button class="primary">Save draft</button></form>`;
   if (tab === "behavior")
     content = `<form id="draft" class="card form">${area("Tutoring rules", "rules", c.rules)}${area("Starter questions (one per line)", "starters", c.starters.join("\n"))}<label class="check"><input type="checkbox" name="hints" ${c.hints ? "checked" : ""}> Offer hints before complete solutions</label><label class="check"><input type="checkbox" name="examples" ${c.examples ? "checked" : ""}> Allow clearly labelled, generated practice examples</label><button class="primary">Save draft</button></form>`;
+  if (panel) content = panel.html;
   let initialMaterials;
   if (tab === "materials") {
     initialMaterials = await api("materials", { module: m.id });
     content = `<form id="upload" class="card form"><h2>Add teaching materials</h2>
-      <p>Choose PDF, DOCX, PPTX, TXT or Markdown files. Each file can hold up to 20 MiB, 400 PDF pages and 1,000 indexed passages. A module can hold 120 files, 1 GiB and 24,000 passages.</p>
-      <label>Files<input name="file" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md" required></label>
+      <div><label for="material-source">Source</label><select id="material-source" name="mode"><option value="files">Upload files</option><option value="drive">Google Drive folder</option><option value="dropbox">Dropbox folder</option><option value="links">Dropbox or Google Drive PDF links</option></select></div>
+      ${folderFields}
+      <div id="file-fields"><label>Files<input name="file" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md" required></label><small>PDF, DOCX, PPTX, TXT or Markdown.</small></div>
+      <div id="link-fields" hidden><label>PDF sharing links<textarea name="links" rows="3" placeholder="Paste one file link per line"></textarea></label>
+      <small>Use links that allow downloads without signing in. The original stays in your drive. The tutor keeps an indexed snapshot. If the PDF or its sharing settings change, remove the material here and add it again as needed.</small></div>
+      <p>Up to 20 MiB, 400 pages or slides and 2,400 passages per file. Each module allows 300 materials and 32,000 passages. Stored originals share 1 GiB.</p>
       <label>Audience<select name="audience"><option value="instructors">Private, instructor only (default)</option><option value="students">Student retrieval</option></select></label>
-      <label class="check"><input type="checkbox" name="authorized" required> I am authorized to use these materials for this module and to send their extracted text to the configured AI provider.</label>
-      <button class="primary">Upload files</button><p id="upload-progress" role="status"></p><ul id="upload-errors"></ul></form>
-      <p>Keep this tab open until the uploads finish. Indexing then continues in the background. Publish a new version when your student readings are ready.</p>
+      <label id="replacement">Replace an existing student file<select name="replaces"><option value="">Add as new</option></select></label>
+      <label class="check" id="visual-option" hidden><input type="checkbox" name="visual" checked>Read visuals on every PDF page and visible PowerPoint slide. Each image goes to your configured provider and can incur a charge. Large files take longer.</label>
+      <label class="check" id="keep-option"><input type="checkbox" name="keepOriginal">Keep a private copy of the original after indexing. Otherwise the tutor deletes its copy after success. Searchable text, AI descriptions and citations remain. Your source folder is never changed.</label>
+      <label class="check"><input type="checkbox" name="authorized" required> I am authorized to use these materials for this module and to send the selected text and page images to the configured providers.</label>
+      <button class="primary" id="submit-materials">Upload files</button><p id="upload-progress" role="status"></p><ul id="upload-errors"></ul></form>
+      <div class="actions"><a class="button primary" href="#/admin/${m.id}/build">Review & build →</a></div>
+      <p>Keep this tab open while importing. Files wait for you to start the build. Replacements take effect on publication. Removing a live file withdraws it immediately.</p>
+      <div id="capacity"></div>
       <p id="index-summary" role="status"></p><div class="scroll"><table><thead><tr><th>Material</th><th>Audience</th><th>Status</th><th>Actions</th></tr></thead><tbody id="material-rows"></tbody></table></div>
-      <p class="muted">Scans, diagrams and equations may need a text alternative. Check the cited excerpts in preview.</p>`;
+      <p class="muted">Convert older .ppt files to .pptx or PDF first. Speaker notes and hidden slides are excluded.</p>`;
   }
   if (tab === "provider") {
     const choices = state.connections.filter((x) => !x.revoked);
@@ -270,8 +286,9 @@ async function admin(m, tab = "overview") {
     const roster = await api("roster", { module: m.id });
     content = `<div class="card form"><h2>Enroll Google accounts</h2><p>A tutor link alone does not grant access. Personal and Workspace Google accounts, including UCD accounts, are supported.</p><form id="enroll">${input("Student Google email", "email", "", "email", true)}<button class="primary">Enroll student</button></form></div><h3>${roster.filter((x) => x.active).length} enrolled students</h3><div class="scroll"><table><tbody>${roster.map((x) => `<tr><td>${esc(x.email)}</td><td>${x.active ? "Enrolled" : "Removed"}</td><td>${x.active ? `<button data-action="unenroll" data-email="${esc(x.email)}">Remove access</button>` : ""}</td></tr>`).join("")}</tbody></table></div><form id="collaborate" class="card form" style="margin-top:20px"><h3>Collaborator access</h3><p>Only the owner can grant a collaborator. Use their Firebase user ID after they sign in.</p>${input("Collaborator user ID", "uid", "", "text", true)}<button>Add collaborator</button></form>`;
   }
-  if (tab === "publish")
-    content = `<section class="card form"><h2>Test, then publish</h2><p>Draft changes do not alter the published tutor. All student materials must be ready, with an active provider connection and supported model.</p><p>Current publication: ${m.published ? `version ${m.version}` : "Not published"}</p><div class="actions"><a class="button" href="#/preview/${m.id}">Test draft</a><button class="primary" data-action="publish">Publish new version</button><button data-action="pause">${m.paused ? "Resume tutor" : "Pause tutor"}</button></div></section>
+  if (tab === "publish") review = await api("quality", { module:m.id });
+  if (review)
+    content = `${publication(m,review)}
       <form id="student-link" class="card form"><h2>Student link</h2>
       <label>Link ending<input name="ending" value="${esc(m.slug)}" maxlength="64" required aria-describedby="link-help"></label>
       <small id="link-help">Choose a unique ending using letters, numbers, hyphens or underscores. Previous links keep working. Students need enrollment and a published tutor.</small>
@@ -312,11 +329,19 @@ async function admin(m, tab = "overview") {
     content +=
       '<section class="card"><h3>Improve your tutor</h3><p>Explicitly send up to 80 module questions without student identifiers to your provider for draft improvement suggestions. This does not train a model or change published instructions.</p><button data-action="suggestImprovements">Suggest tutor improvements</button><div id="improvement-suggestions"></div></section>';
   }
+  if (sequence !== renderSequence) return;
   shell(
-    `<header class="topline"><div><p class="muted">${esc(c.code)} · INSTRUCTOR ADMINISTRATION</p><h1>${esc(c.title)}</h1><p>${esc(c.name)} · <span class="pill">${m.paused ? "Paused" : m.published ? "Published" : "Draft"}</span></p></div><a class="button" href="#/preview/${m.id}">Preview tutor</a></header><nav class="tabs">${tabs.map(([key, label]) => `<a href="#/admin/${m.id}/${key}" class="${key === tab ? "active" : ""}">${label}</a>`).join("")}</nav>${content}`,
+    `<header class="topline"><div><p class="muted">${esc(c.code)} · INSTRUCTOR ADMINISTRATION</p><h1>${esc(c.title)}</h1><p>${esc(c.name)} · <span class="pill">${m.paused ? "Paused" : m.published ? "Published" : "Draft"}</span></p></div><a class="button" href="#/preview/${m.id}">Preview tutor</a></header><nav class="tabs">${tabs.map(([key, label]) => `<a href="#/admin/${m.id}/${key}" class="${key === tab ? "active" : ""}">${label}</a>`).join("")}</nav>${workflow(m,tab)}${content}`,
     m,
   );
   bindActions();
+  if (["materials","build","quality","publish","privacy"].includes(tab))
+    $(".workflow").insertAdjacentHTML("afterend", reminder);
+  panel?.bind();
+  if ($("#approve")) {
+    $("#publish-version").dataset.run = review.report.id;
+    $("#approve").onchange = e => { $("#publish-version").disabled = !e.target.checked; };
+  }
   if ($("#student-link")) $("#student-link").onsubmit = e => {
     e.preventDefault();
     const ending = new FormData(e.target).get("ending");
@@ -413,47 +438,114 @@ async function admin(m, tab = "overview") {
 function bindMaterials(moduleId, initial) {
   const form = $("#upload"), table = $("#material-rows"), summary = $("#index-summary");
   const status = $("#upload-progress"), errors = $("#upload-errors");
+  const cloud = bindFolders({ form, moduleId, api, esc, run, refreshRows, epoch: () => authEpoch,
+    googleToken: async () => {
+      const provider = new authSDK.GoogleAuthProvider();
+      provider.addScope("https://www.googleapis.com/auth/drive.readonly");
+      const result = await authSDK.reauthenticateWithPopup(auth.currentUser, provider);
+      return authSDK.GoogleAuthProvider.credentialFromResult(result).accessToken;
+    } });
+  function visibility() {
+    const student = form.elements.audience.value === "students";
+    $("#visual-option").hidden = !student;
+    $("#replacement").hidden = !student || ["drive","dropbox"].includes(form.elements.mode.value);
+  }
+  form.elements.audience.onchange = visibility;
+  visibility();
   let timer, refreshing = false, refreshAgain = false;
+  const known = new Map(initial.map(f=>[f.id,f]));
   const active = row => ["uploaded", "queued", "processing"].includes(row.state);
   function paint(rows) {
     const files = rows.filter(r => r.state !== "removed");
+    $("#capacity").innerHTML = capacity(files);
+    const menu = form.elements.replaces, selected = menu.value;
+    menu.innerHTML = '<option value="">Add as new</option>' + files.filter(f => f.audience === "students" && f.state === "ready" && !f.replaces && !files.some(x => x.replaces === f.id))
+      .map(f => '<option value="' + esc(f.id) + '">' + esc(f.filename) + '</option>').join("");
+    if ([...menu.options].some(o => o.value === selected)) menu.value = selected;
     summary.textContent = files.length ? `${files.filter(r => r.state === "ready").length} of ${files.length} files ready · ${files.filter(active).length} pending · ${files.filter(r => r.state === "failed").length} failed` : "";
     table.innerHTML = rows.map(r => {
       const progress = r.state === "processing" && r.total ? `<progress aria-label="Passages indexed" value="${Number(r.indexed) || 0}" max="${Number(r.total)}"></progress> ${Number(r.indexed) || 0}/${Number(r.total)}` : "";
       const retry = r.canRetry ?? (r.state === "failed");
-      return `<tr><td>${esc(r.filename)}<br><small>${esc(r.error || r.warning)}</small></td><td>${esc(r.audience)}</td><td>${esc(r.state === "processing" ? r.stage || "Processing" : r.state)} ${progress}</td><td>${r.state !== "removed" ? `<button data-action="removeMaterial" data-material="${esc(r.id)}">Remove</button>` : ""}${retry ? `<button data-action="retryMaterial" data-material="${esc(r.id)}">Retry</button>` : ""}</td></tr>`;
+      return `<tr><td>${esc(r.filename)}<br><small>${r.sourceProvider ? esc(r.sourceProvider) + " · " : ""}${esc(r.error || r.warning)}</small></td><td>${esc(r.audience)}</td><td>${esc(r.state === "processing" ? r.stage || "Processing" : r.state)} ${progress}</td><td>${r.state !== "removed" ? `<button data-action="removeMaterial" data-material="${esc(r.id)}">Remove</button>` : ""}${retry ? `<button data-action="retryMaterial" data-material="${esc(r.id)}">Retry</button>` : ""}</td></tr>`;
     }).join("") || '<tr><td colspan="4">No materials uploaded.</td></tr>';
     bindActions(table);
     return rows.some(active);
   }
-  async function refreshRows() {
+  async function refreshRows(incremental = false) {
     clearTimeout(timer);
     if (!form.isConnected) return;
     if (refreshing) { refreshAgain = true; return; }
     refreshing = true;
     let pending = true;
     try {
-      const rows = await api("materials", { module: moduleId });
-      if (form.isConnected) pending = paint(rows);
+      const since = incremental === true ? Math.max(0,...[...known.values()].map(f=>f.updatedAt || 0)) : 0;
+      const rows = await api("materials", { module: moduleId, since });
+      if (!since) known.clear();
+      for (const f of rows) if (f.state === "removed") known.delete(f.id); else known.set(f.id,f);
+      if (form.isConnected) pending = paint([...known.values()]);
     } catch (error) {
       summary.textContent = "Progress refresh delayed. " + error.message;
     } finally {
       refreshing = false;
-      if (form.isConnected && (pending || refreshAgain)) timer = setTimeout(refreshRows, refreshAgain ? 0 : 4000);
+      if (form.isConnected && (pending || refreshAgain)) timer = setTimeout(refreshRows, refreshAgain ? 0 : 5000, !refreshAgain);
       refreshAgain = false;
     }
   }
   form.addEventListener("materials-updated", refreshRows);
-  if (paint(initial)) timer = setTimeout(refreshRows, 4000);
+  if (paint(initial)) timer = setTimeout(refreshRows, 5000, true);
+  form.elements.mode.onchange = () => {
+    const links = form.elements.mode.value === "links";
+    const files = form.elements.mode.value === "files";
+    $("#file-fields").hidden = !files;
+    $("#keep-option").hidden = links;
+    $("#link-fields").hidden = !links;
+    form.elements.file.required = files;
+    form.elements.links.required = links;
+    $("#submit-materials").textContent = links ? "Add PDF links" : "Upload files";
+    cloud.change();
+    visibility();
+  };
   form.onsubmit = e => {
     e.preventDefault();
     const files = [...form.elements.file.files], audience = form.elements.audience.value;
     const authorized = form.elements.authorized.checked, epoch = authEpoch;
+    const route = location.hash;
+    const activeForm = () => epoch === authEpoch && form.isConnected && location.hash === route;
     run(async () => {
       errors.replaceChildren();
       let accepted = 0;
+      status.textContent = "";
+      const options = { staged: true, audience, authorized, visual: audience === "students" && form.elements.visual.checked };
+      if (form.elements.mode.value !== "links") options.keepOriginal = form.elements.keepOriginal.checked;
+      if (["drive","dropbox"].includes(form.elements.mode.value)) return cloud.stage(options,errors);
+      if (audience === "students" && form.elements.replaces.value) options.replaces = form.elements.replaces.value;
+      if (form.elements.mode.value === "links") {
+        const links = [...new Set(form.elements.links.value.split(/\r?\n/).map(url => url.trim()).filter(Boolean))];
+        if (!links.length) throw Error("Paste at least one PDF sharing link.");
+        if (options.replaces && links.length !== 1) throw Error("Choose one replacement link.");
+        const failed = [];
+        for (const [i, url] of links.entries()) {
+          if (!activeForm()) return;
+          status.textContent = `Adding link ${i+1} of ${links.length}…`;
+          try {
+            await api("addPdfLink", { module:moduleId, url, ...options });
+            accepted++;
+            if (accepted % 10 === 0) void refreshRows(true);
+          } catch (error) {
+            failed.push(url);
+            const item = document.createElement("li");
+            item.textContent = `Link ${i+1} — ${error.message}`;
+            errors.append(item);
+          }
+        }
+        form.elements.links.value = failed.join("\n");
+        status.textContent = `${accepted} of ${links.length} PDF links staged.`;
+        await refreshRows();
+        return;
+      }
+      if (options.replaces && files.length !== 1) throw Error("Choose one replacement file.");
       for (const [i, file] of files.entries()) {
-        if (epoch !== authEpoch) break;
+        if (!activeForm()) return;
         status.textContent = `Uploading ${i+1} of ${files.length} · ${file.name}`;
         try {
           if (file.size > 20 * 1024 ** 2) throw Error("Maximum file size is 20 MiB.");
@@ -463,17 +555,17 @@ function bindMaterials(moduleId, initial) {
             reader.onerror = () => reject(Error("Could not read the selected file."));
             reader.readAsDataURL(file);
           });
-          if (epoch !== authEpoch) break;
-          await api("upload", { module: moduleId, filename: file.name, base64, audience, authorized });
+          if (!activeForm()) return;
+          await api("upload", { module: moduleId, filename: file.name, base64, ...options });
           accepted++;
-          void refreshRows();
+          if (accepted % 10 === 0) void refreshRows(true);
         } catch (error) {
           const item = document.createElement("li");
           item.textContent = file.name + " — " + error.message;
           errors.append(item);
         }
       }
-      status.textContent = `${accepted} of ${files.length} files uploaded. See indexing progress below.`;
+      status.textContent = `${accepted} of ${files.length} files uploaded. Start the build when ready.`;
       form.elements.file.value = "";
       await refreshRows();
     }, e.submitter);
@@ -534,11 +626,21 @@ const actions = {
     });
     await render();
   },
-  async publish() {
-    await api("publish", { module: currentModule().id });
-    await refresh();
-    notify("New tutor version published.");
-    await render();
+  async publish(b) {
+    const approval = $("#approve");
+    if (!approval?.checked) return;
+    approval.disabled = true;
+    try {
+      await api("publish", { module: currentModule().id, run: b.dataset.run, approved: true });
+      await refresh();
+      notify("New tutor version published.");
+    } finally {
+      // Reload the report and require fresh approval even after a rejected publication.
+      if (b.isConnected) {
+        approval.checked = false;
+        await render();
+      }
+    }
   },
   async pause() {
     const m = currentModule();
@@ -602,6 +704,7 @@ async function showSource(
   source,
   review = false,
 ) {
+  const route = renderSequence, view = chatGeneration;
   const s = await api("source", {
     module,
     conversation,
@@ -609,6 +712,7 @@ async function showSource(
     source,
     review,
   });
+  if (route !== renderSequence || view !== chatGeneration) return;
   $("#source-content").innerHTML =
     `<h3>${esc(s.filename)}</h3><p class="muted">${esc(s.locator)} · material version ${esc(s.version.slice(0, 12))}</p><pre>${esc(s.text)}</pre>`;
   $("#source").showModal();
@@ -666,6 +770,7 @@ function bindAttachments() {
   remove.onclick = () => { fileInput.value = ""; fileInput.onchange(); add.focus(); };
 }
 
+let chatGeneration = 0;
 async function chat(m, preview = false) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
@@ -677,10 +782,22 @@ async function chat(m, preview = false) {
     state.pending = null;
     state.editing = null;
   }
-  state.conversations = await api("conversations", { module: m.id });
+  // Responses can arrive after a route change or a new chat in the same module.
+  const route = renderSequence, view = ++chatGeneration, conversation = state.conversation;
+  const current = () => route === renderSequence && view === chatGeneration && conversation === state.conversation;
+  sidebarEvents.abort();
+  // A transient history failure must not discard a completed reply or lock the composer.
+  let conversations = [];
+  try { conversations = await api("conversations", { module: m.id, preview }); }
+  catch (error) {
+    if (!current()) return;
+    notify("Recent conversations could not be loaded. " + error.message);
+  }
+  if (!current()) return;
+  state.conversations = conversations.filter(c => Boolean(c.preview) === preview);
   const currentConversation = state.conversations.find(c => c.id === state.conversation);
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
     m,
     true,
   );
@@ -692,53 +809,100 @@ async function chat(m, preview = false) {
       }),
   );
   bindAttachments();
+  const { signal } = sidebarEvents;
+  const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
+  let recording = null, sending = false, historySelection = 0;
+  function lockComposer(locked) {
+    box.readOnly = locked;
+    document.querySelectorAll("#add-file, #student-file, #remove-file, #voice-file, #dictate, [data-picker], [data-starter], #cancel-edit, [data-delete-request], [data-edit-request], #conversation-title button").forEach(control => {
+      control.disabled = locked || m.paused;
+    });
+  }
+  function showRetry() {
+    lockComposer(true);
+    box.value = state.pending.question;
+    const file = state.pending.attachments[0];
+    if (file) {
+      $("#remove-file").hidden = false;
+      $("#remove-file").textContent = file.filename;
+      $("#remove-file").setAttribute("aria-label", "Attached for retry: " + file.filename);
+      $("#remove-file").title = "Attached for retry";
+    }
+    status.textContent = "The request may still complete. Resend the same question to check its status, or start a new conversation.";
+  }
   $("#voice-file").onchange = e => run(async () => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) throw Error("Recording exceeds 2 MB.");
-    const box = $("#question"), status = $("#voice-status");
     status.textContent = "Transcribing recording…";
     const mime = file.type.split(";")[0].replace("audio/x-wav", "audio/wav");
     try {
-      const result = await api("transcribe", { module: m.id, preview, mime, audio: await blobBase64(file) });
-      if (!box.isConnected) return;
+      const audio = await blobBase64(file);
+      if (!current() || box.readOnly) return;
+      const result = await api("transcribe", { module: m.id, preview, mime, audio });
+      if (!current() || box.readOnly) return;
       box.value = (box.value + " " + result.text).trim(); box.focus();
       status.textContent = "Review or edit your transcript, then send. English translations appear with the reply.";
-    } catch (error) { status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
+    } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
     finally { e.target.value = ""; }
   });
-  const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
-  let recording = null;
   $("#dictate").onclick = () => run(async () => {
     if (recording) { recording.stop(); return; }
     if (m.paused) throw Error("Your instructor has paused this tutor.");
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw Error("Voice input is unavailable in this browser. Please type your question.");
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    button.disabled = true;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    finally { if (current() && !box.readOnly) button.disabled = false; }
+    const release = () => stream.getTracks().forEach(t => t.stop());
+    if (!current() || box.readOnly) return release();
     const mime = ["audio/webm", "audio/mp4", "audio/ogg"].find(t => MediaRecorder.isTypeSupported(t));
-    if (!mime) { stream.getTracks().forEach(t => t.stop()); throw Error("Unsupported recording format. Please type your question."); }
-    const recorder = new MediaRecorder(stream, { mimeType: mime });
+    if (!mime) { release(); throw Error("Unsupported recording format. Please type your question."); }
+    let recorder;
+    try { recorder = new MediaRecorder(stream, { mimeType: mime }); }
+    catch (error) { release(); throw error; }
     recording = recorder;
     const parts = []; let bytes = 0;
     recorder.ondataavailable = e => { parts.push(e.data); bytes += e.data.size; if (bytes >= 1900000 && recorder.state === "recording") recorder.stop(); };
     const timer = setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 60000);
+    const cancelRecording = () => {
+      clearTimeout(timer);
+      release();
+      if (recorder.state === "recording") recorder.stop();
+    };
+    signal.addEventListener("abort", cancelRecording, { once: true });
     recorder.onstop = () => {
-      clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); recording = null;
-      if (!box?.isConnected) return;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancelRecording);
+      recording = null;
+      if (signal.aborted) return;
+      release();
+      if (!current() || box.readOnly) return;
       button.setAttribute("aria-pressed", "false"); button.title = button.ariaLabel = "Speak your question"; button.disabled = true; status.textContent = "Transcribing…";
       run(async () => {
         try {
           const audio = await blobBase64(new Blob(parts, { type: mime }));
+          if (!current() || box.readOnly) return;
           const result = await api("transcribe", { module: m.id, preview, mime, audio });
-          if (!box.isConnected) return;
+          if (!current() || box.readOnly) return;
           box.value = (box.value + " " + result.text).trim(); box.focus();
           status.textContent = "Review or edit your transcript, then send. English translations appear with the reply.";
-        } catch (error) { status.textContent = "Transcription failed. Please try again or type your question."; throw error; } finally { button.disabled = false; }
+        } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
+        finally { if (current() && !box.readOnly) button.disabled = false; }
       });
     };
-    recorder.start(1000); button.setAttribute("aria-pressed", "true"); button.title = button.ariaLabel = "Stop recording";
+    try { recorder.start(1000); }
+    catch (error) {
+      signal.removeEventListener("abort", cancelRecording);
+      cancelRecording();
+      recording = null;
+      throw error;
+    }
+    button.setAttribute("aria-pressed", "true"); button.title = button.ariaLabel = "Stop recording";
     $("#voice-status").textContent = "Listening… Stop when finished (maximum 60 seconds). Audio will be sent to OpenAI. Your instructor can review the submitted text.";
   });
   $("#new-conversation").onclick = () => {
+    if (!current()) return;
     state.editing = null;
     state.conversation = crypto.randomUUID();
     state.messages = [];
@@ -749,54 +913,81 @@ async function chat(m, preview = false) {
     (b) =>
       (b.onclick = () =>
         run(async () => {
-          state.conversation = b.dataset.conversation;
+          const selection = ++historySelection;
+          const selected = b.dataset.conversation;
+          const messages = await api("messages", { module: m.id, conversation: selected, preview });
+          if (!current() || selection !== historySelection) return;
+          state.conversation = selected;
           state.pending = null;
           state.editing = null;
-          state.messages = await api("messages", {
-            module: m.id,
-            conversation: state.conversation,
-          });
+          state.messages = messages;
           await chat(m, preview);
         })),
   );
   $("#ask").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
-      const question = $("#question").value.trim();
-      if (state.pending && state.pending.question !== question)
-        throw Error(
-          "Resolve the pending question first. Retry with the same text to avoid duplicate requests.",
-        );
+      if (!current() || sending) return;
+      if (recording) throw Error("Stop recording before sending a question.");
+      const question = state.pending?.question || box.value.trim();
+      if (!question || question.length > 4000) throw Error("Enter a question of 1 to 4,000 characters.");
       const request = state.pending?.request || crypto.randomUUID();
       let attachments = state.pending?.attachments || [];
       const file = $("#student-file").files[0];
       if (!state.pending && file) {
+        if (!file.size) throw Error("Choose a non-empty document or screenshot.");
+        if (file.name.length > 150) throw Error("Shorten the attachment filename to 150 characters or fewer.");
+        if (!/\.(pdf|docx|pptx|txt|md|png|jpe?g)$/i.test(file.name)) throw Error("Attach a PDF, DOCX, PPTX, TXT, MD, PNG or JPEG file.");
         if (file.size > 4 * 1024 * 1024) throw Error("Attachment exceeds 4 MB.");
-        attachments = [{ filename: file.name, data: await blobBase64(file) }];
       }
       const replaces = state.pending?.replaces || state.editing || null;
-      state.pending = { request, question, attachments, replaces };
+      sending = true;
+      let accepted = false;
+      lockComposer(true);
+      status.textContent = "";
       $("#messages").insertAdjacentHTML(
         "beforeend",
         '<p id="thinking" role="status">Finding module evidence and preparing an answer…</p>',
       );
       try {
+        if (!state.pending && file) {
+          attachments = [{ filename: file.name, data: await blobBase64(file) }];
+          if (!current()) return;
+        }
+        state.pending = { request, question, attachments, replaces };
         const r = await api("ask", {
           module: m.id,
-          conversation: state.conversation,
+          conversation,
           request,
           question,
           attachments,
           ...(replaces ? { replaces } : {}),
           preview,
         });
-        state.messages = await api("messages", { module: m.id, conversation: state.conversation });
+        if (!current()) return;
+        accepted = true;
+        if (r.status === "pending") throw Error("The tutor is still preparing the answer.");
+        const messages = await api("messages", { module: m.id, conversation, preview });
+        if (!current()) return;
+        state.messages = messages;
         state.editing = null;
         state.pending = null;
         await chat(m, preview);
-        if (r.error) notify(r.error.message + (replaces ? " Your original exchange is unchanged." : ""));
+        if (r.error && route === renderSequence && conversation === state.conversation)
+          notify(r.error.message + (replaces ? " Your original exchange is unchanged." : ""));
       } catch (error) {
+        if (!current()) return;
         $("#thinking")?.remove();
+        sending = false;
+        const code = error.code?.replace(/^functions\//, "");
+        const rejected = ["invalid-argument", "failed-precondition", "permission-denied", "unauthenticated", "resource-exhausted", "not-found", "aborted"].includes(code);
+        if (!state.pending || (!accepted && rejected)) {
+          state.pending = null;
+          lockComposer(false);
+          $("#student-file").onchange();
+          throw error;
+        }
+        showRetry();
         throw Error(
           `${error.message} Your question remains in the box. Submitting it again uses the same request ID.`,
         );
@@ -811,7 +1002,7 @@ async function chat(m, preview = false) {
           run(() =>
             showSource(
               m.id,
-              state.conversation,
+              conversation,
               b.dataset.request,
               b.dataset.source,
             ),
@@ -831,32 +1022,39 @@ async function chat(m, preview = false) {
           }
           await api("feedback", {
             module: m.id,
-            conversation: state.conversation,
+            conversation,
             request: b.dataset.request,
             rating: b.dataset.feedback,
             issue,
           });
-          notify("Feedback recorded. Thank you.");
+          if (current()) notify("Feedback recorded. Thank you.");
         }, b)),
   );
   const titleForm = $("#conversation-title");
   if (titleForm) titleForm.onsubmit = e => {
     e.preventDefault();
     run(async () => {
-      await api("renameConversation", { module: m.id, conversation: state.conversation, title: titleForm.elements.title.value.trim() });
+      if (!current() || sending) return;
+      await api("renameConversation", { module: m.id, conversation, title: titleForm.elements.title.value.trim() });
+      if (!current() || sending) return;
       await chat(m, preview);
-      notify("Conversation title saved.");
+      if (route === renderSequence && conversation === state.conversation) notify("Conversation title saved.");
     }, e.submitter);
   };
   document.querySelectorAll("[data-edit-request]").forEach(b => b.onclick = () => run(async () => {
+    if (!current() || sending) return;
     if (state.pending) throw Error("Retry the pending question before editing another exchange.");
     state.editing = b.dataset.editRequest;
     await chat(m, preview);
-    $("#question").focus();
+    if (route === renderSequence && conversation === state.conversation) $("#question")?.focus();
   }));
   document.querySelectorAll("[data-delete-request]").forEach(b => b.onclick = () => run(async () => {
-    await api("deleteExchange", { module: m.id, conversation: state.conversation, request: b.dataset.deleteRequest });
-    state.messages = await api("messages", { module: m.id, conversation: state.conversation });
+    if (!current() || sending) return;
+    await api("deleteExchange", { module: m.id, conversation, request: b.dataset.deleteRequest });
+    if (!current() || sending) return;
+    const messages = await api("messages", { module: m.id, conversation, preview });
+    if (!current() || sending) return;
+    state.messages = messages;
     state.editing = null;
     await chat(m, preview);
   }, b));
@@ -866,14 +1064,16 @@ async function chat(m, preview = false) {
     run(async () => {
       await api("deleteConversation", {
         module: m.id,
-        conversation: state.conversation,
+        conversation,
       });
+      if (!current()) return;
+      state.pending = null;
       state.conversation = crypto.randomUUID();
       state.messages = [];
       state.editing = null;
       await chat(m, preview);
     });
-  if (state.pending) $("#question").value = state.pending.question;
+  if (state.pending) showRetry();
   else if (state.editing) $("#question").value = state.messages.find(r => r.id === state.editing)?.question || "";
   $("#messages").scrollTop = $("#messages").scrollHeight;
 }
@@ -892,10 +1092,10 @@ async function blobBase64(blob) {
 function messageMarkup(r) {
   return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto"><p>${esc(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}</p>${r.example ? `<div class="example"><strong>Generated practice example</strong><p>${esc(r.example)}</p></div>` : ""}<div>${(r.sources || []).map((s) => `<button class="source-chip" data-source="${esc(s.id)}" data-request="${r.id}">▣ ${esc(s.filename)} · ${esc(s.locator)}</button>`).join("")}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${r.id}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${r.id}">Not helpful</button><button data-feedback="issue" data-request="${r.id}">⚑ Report an issue</button></div></article>`;
 }
-function privacy(m) {
-  const c = cfg(m);
+function privacy(m, preview = false) {
+  const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/t/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records under the module retention policy. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records under the module retention policy. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));
@@ -950,7 +1150,7 @@ async function render() {
       history.replaceState(null, "", studentPath(m.slug));
     await chat(m, kind === "preview");
   }
-  else if (kind === "privacy") privacy(m);
+  else if (kind === "privacy") privacy(m, tab === "preview" && m.manage);
   else dashboard();
 }
 window.addEventListener("popstate", () => run(render));
@@ -990,24 +1190,30 @@ async function init() {
   login();
   authSDK.onAuthStateChanged(auth, (user) =>
     run(async () => {
-      authEpoch++;
+      const epoch = ++authEpoch;
       renderSequence++;
+      sidebarEvents.abort();
+      $("#source").close();
+      $("#source-content").replaceChildren();
+      $("#notice").textContent = "";
+      $("#app").replaceChildren();
+      state.user = null;
+      state.modules = [];
+      state.connections = [];
+      state.catalog = {};
+      state.editing = null;
       state.chatModule = null;
       state.conversation = crypto.randomUUID();
       state.conversations = [];
       state.messages = [];
       state.pending = null;
-      if (!user) {
-        state.user = null;
-        state.modules = [];
-        state.messages = [];
-        state.pending = null;
-        return login();
-      }
+      if (!user) return login();
       try {
         await refresh();
+        if (epoch !== authEpoch) return;
         await render();
       } catch (e) {
+        if (epoch !== authEpoch) return;
         state.user = null;
         login(e.message);
       }
