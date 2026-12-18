@@ -1,5 +1,5 @@
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261218";
-import { folderFields, bindFolders } from "./folders.js?v=20261218";
+import { folderFields, bindFolders } from "./folders.js?v=20261218b";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -42,7 +42,7 @@ async function api(action, data = {}) {
 }
 function login(error = "") {
   $("#app").innerHTML =
-    `<main class="login"><section class="login-card"><div class="crest" aria-hidden="true">♧</div><h1>Your module. Your tutor.</h1><p>Sign in to access your course tutor<br>and saved conversations.</p><button id="google-login" ${auth ? "" : "disabled"}><span class="google" aria-hidden="true">G</span>Continue with Google</button>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}</section></main>`;
+    `<main class="login"><section class="login-card"><div class="crest" aria-hidden="true">♧</div><h1>Your module. Your tutor.</h1><p>Stouras Module Tutor answers questions with citations from your course. Instructors can import materials from Google Drive and test answers before publication.</p><button id="google-login" ${auth ? "" : "disabled"}><span class="google" aria-hidden="true">G</span>Continue with Google</button>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}<p><a href="./about.html">How it works</a> · <a href="./privacy.html">Privacy policy</a></p></section></main>`;
   $("#google-login").onclick = () =>
     run(async () =>
       authSDK.signInWithPopup(auth, new authSDK.GoogleAuthProvider()),

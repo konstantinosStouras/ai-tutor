@@ -64,6 +64,7 @@ export const folderFields = `
   <div id="folder-fields" hidden>
     <label>Folder location<input name="location" maxlength="1024"></label>
     <p id="folder-help"></p>
+    <p>Selected content can go to Firebase and your configured AI providers for indexing and answers. Material you mark for student retrieval can appear in student answers after publication. <a href="./privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
     <p>The tutor scans the selected folder and its subfolders. It remembers the location and file list for this module. Reconnect to check for changes.</p>
     <div class="actions"><button type="button" id="scan-folder">Connect &amp; scan folder</button>
     <button type="button" id="forget-folder" hidden>Disconnect</button></div>

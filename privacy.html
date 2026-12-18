@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy policy | Stouras Module Tutor</title>
+  <link rel="stylesheet" href="./public.css?v=1">
+</head>
+<body>
+  <header><nav aria-label="Main"><a class="brand" href="./about.html">Stouras Module Tutor</a><a href="./privacy.html" aria-current="page">Privacy policy</a><a class="signin" href="./">Sign in</a></nav></header>
+  <main>
+    <p class="label">Stouras Module Tutor · 18 December 2026</p>
+    <h1>Privacy policy</h1>
+    <p class="lead">Stouras Module Tutor helps instructors prepare course tutors and lets enrolled students ask questions about approved materials. This policy explains what we collect, who can see it and how to remove it.</p>
+    <h2>Sign-in and course access</h2>
+    <p>We use Google Sign-In and Firebase Authentication to identify your account and enforce access to modules. We use your account identifier, name and email address to check roles and enrolment, display your account, and associate activity with the right module. Google sign-in alone does not grant access to Drive files.</p>
+    <h2 id="drive">Optional Google Drive imports</h2>
+    <p>When an instructor connects Drive, Google asks for permission to see and download files across the account. This is a read-only permission. Stouras Module Tutor uses it to scan the folder link the instructor supplies, including subfolders, and to download selected files. Google Docs and Slides are exported to PDF. We do not change sharing settings, edit originals or delete anything from Drive.</p>
+    <p>The browser sends a temporary access token over HTTPS to the tutor backend for the requested operations. The tutor does not save that token in the module or keep a Drive refresh token. It remembers the folder location, scan time, file identifiers, names, versions and import status so the instructor can compare changes when reconnecting.</p>
+    <p>An instructor can also upload files, import individual PDF links or connect the dedicated Dropbox app folder. Dropbox imports use read-only file and metadata access within that folder. Only import content you have permission to process and share with the selected audience.</p>
+    <h2>Search and AI processing</h2>
+    <p>We stage selected files in private Firebase Cloud Storage. We use Firestore to store module settings, access records, searchable passages, page and slide references, search vectors, visual descriptions and evaluation results. Google Cloud services process requests and store provider credentials in Secret Manager. The public website runs on GitHub Pages. We do not put imported course files in the website repository.</p>
+    <p>When instructors build or test a tutor, their configured AI services may receive extracted text, page images, reference answers and test questions. When someone asks a question, the service may receive the question, relevant excerpts, attachments and tutor instructions. An instructor may configure a primary and backup provider. Depending on these choices, providers include OpenAI, Anthropic, Google Gemini, Mistral AI and Groq. OpenAI may process text for search embeddings and audio for dictation. Provider retention depends on the applicable API and account settings.</p>
+    <p>Indexing builds a course search index. We do not use Google user data to train or improve general-purpose AI models. We do not sell Google user data, use it for advertising or share it with data brokers. We use and transfer information received through Google APIs in accordance with the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> and the <a href="https://developers.google.com/workspace/workspace-api-user-data-developer-policy">Google Workspace API User Data and Developer Policy</a>, including their Limited Use requirements.</p>
+    <h2>Who can see the information</h2>
+    <p>Module owners and authorized collaborators can manage course materials and review conversations. Student retrieval is limited to material the instructor designates for that audience. Once published, course answers and citations can disclose excerpts to enrolled users, including students who do not have direct access to the original Drive file. Private instructor materials are excluded from student retrieval. Students cannot browse other students’ conversations.</p>
+    <p>We limit administrative access to authorized operations, support and security. We use Firebase App Check and Google reCAPTCHA Enterprise to help protect the service from abuse. We use access controls, encrypted network connections and cloud storage protections. No online service can guarantee complete security.</p>
+    <h2>Student activity and retention</h2>
+    <p>We store questions, translations, answers, cited excerpts, feedback, account and module identifiers, timestamps, request status, model settings and usage information. Avoid including private details about yourself or others in questions or attachments. Student file originals and voice recordings are not saved as course materials. Transcriptions, descriptions, attachment names and quoted passages may remain in the conversation.</p>
+    <p>Instructors set a conversation retention period between 7 and 365 days. Daily maintenance removes expired conversations after the retention period from their last activity. Deleting a conversation in the interface hides it from your history. Instructor review records may remain until expiry or erasure. We keep limited audit records for up to 365 days, subject to the maintenance cycle.</p>
+    <h2 id="remove">Disconnecting and deleting data</h2>
+    <p>By default, the tutor removes its staged original after successful indexing. Failed imports may keep files for retry, and instructors may choose to retain a private copy. Instructors can remove an imported material to withdraw it from future answers and trigger cleanup of its file and search index. Existing conversations, test records and limited administrative metadata may still contain previously used information. Cloud recovery copies can persist during the provider’s recovery period.</p>
+    <p>In <strong>Add materials</strong>, choose the connected folder and select <strong>Disconnect</strong> to forget its saved location and file listing. You can also revoke access in <a href="https://myaccount.google.com/connections">Google Account connections</a> or your Dropbox settings. Disconnecting or revoking access stops future access through that connection. Previously imported materials stay in the module until removed.</p>
+    <p>Use your module’s privacy controls to export questions or request erasure. To request access, correction, deletion of stored material or account support, contact Konstantinos Stouras at <a href="mailto:kstouras@gmail.com">kstouras@gmail.com</a>. Include your module code and the account you used. Do not send passwords, access tokens or confidential course files.</p>
+  </main>
+  <footer><span>Stouras Module Tutor</span><a href="./privacy.html">Privacy policy</a><a href="mailto:kstouras@gmail.com">Contact support</a></footer>
+</body>
+</html>
