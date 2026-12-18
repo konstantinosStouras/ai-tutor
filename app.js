@@ -1,5 +1,5 @@
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261218";
-import { folderFields, bindFolders } from "./folders.js?v=20261218b";
+import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -55,7 +55,10 @@ async function run(fn, button) {
   } catch (e) {
     notify(e.message || "Something went wrong. Please try again.");
   } finally {
-    if (button?.isConnected) button.disabled = false;
+    if (button?.isConnected) {
+      button.disabled = false;
+      if (button.id === "submit-materials") $("#folder-list")?.onchange?.();
+    }
   }
 }
 async function refresh() {
@@ -257,9 +260,9 @@ async function admin(m, tab = "overview") {
   if (tab === "materials") {
     initialMaterials = await api("materials", { module: m.id });
     content = `<form id="upload" class="card form"><h2>Add teaching materials</h2>
-      <div><label for="material-source">Source</label><select id="material-source" name="mode"><option value="files">Upload files</option><option value="drive">Google Drive folder</option><option value="dropbox">Dropbox folder</option><option value="links">Dropbox or Google Drive PDF links</option></select></div>
+      <div><label for="material-source">Source</label><select id="material-source" name="mode"><option value="files">Upload files</option><option value="local">Connect a folder on this device</option><option value="picker">Choose from Google Drive</option><option value="dropbox">Dropbox folder</option><option value="links">Dropbox or Google Drive PDF links</option></select></div>
       ${folderFields}
-      <div id="file-fields"><label>Files<input name="file" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md" required></label><small>PDF, DOCX, PPTX, TXT or Markdown.</small></div>
+      <div id="file-fields"><label>Files<input name="file" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md" required></label><small>PDF, DOCX, PPTX, XLSX, TXT or Markdown. Excel indexes visible values only. Remove private data before upload.</small></div>
       <div id="link-fields" hidden><label>PDF sharing links<textarea name="links" rows="3" placeholder="Paste one file link per line"></textarea></label>
       <small>Use links that allow downloads without signing in. The original stays in your drive. The tutor keeps an indexed snapshot. If the PDF or its sharing settings change, remove the material here and add it again as needed.</small></div>
       <p>Up to 20 MiB, 400 pages or slides and 2,400 passages per file. Each module allows 300 materials and 32,000 passages. Stored originals share 1 GiB.</p>
@@ -439,16 +442,11 @@ function bindMaterials(moduleId, initial) {
   const form = $("#upload"), table = $("#material-rows"), summary = $("#index-summary");
   const status = $("#upload-progress"), errors = $("#upload-errors");
   const cloud = bindFolders({ form, moduleId, api, esc, run, refreshRows, epoch: () => authEpoch,
-    googleToken: async () => {
-      const provider = new authSDK.GoogleAuthProvider();
-      provider.addScope("https://www.googleapis.com/auth/drive.readonly");
-      const result = await authSDK.reauthenticateWithPopup(auth.currentUser, provider);
-      return authSDK.GoogleAuthProvider.credentialFromResult(result).accessToken;
-    } });
+    user: state.user });
   function visibility() {
     const student = form.elements.audience.value === "students";
     $("#visual-option").hidden = !student;
-    $("#replacement").hidden = !student || ["drive","dropbox"].includes(form.elements.mode.value);
+    $("#replacement").hidden = !student || ["local","picker","dropbox"].includes(form.elements.mode.value);
   }
   form.elements.audience.onchange = visibility;
   visibility();
@@ -517,7 +515,7 @@ function bindMaterials(moduleId, initial) {
       status.textContent = "";
       const options = { staged: true, audience, authorized, visual: audience === "students" && form.elements.visual.checked };
       if (form.elements.mode.value !== "links") options.keepOriginal = form.elements.keepOriginal.checked;
-      if (["drive","dropbox"].includes(form.elements.mode.value)) return cloud.stage(options,errors);
+      if (["local","picker","dropbox"].includes(form.elements.mode.value)) return cloud.stage(options,errors);
       if (audience === "students" && form.elements.replaces.value) options.replaces = form.elements.replaces.value;
       if (form.elements.mode.value === "links") {
         const links = [...new Set(form.elements.links.value.split(/\r?\n/).map(url => url.trim()).filter(Boolean))];

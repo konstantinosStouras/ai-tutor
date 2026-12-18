@@ -20,7 +20,8 @@ Routes work without web-server rewrites:
 
 `config.js` contains public Firebase identifiers, the Dropbox OAuth app key and an App Check public site key.
 For Dropbox, use the app folder under Apps/Stouras Module Tutor. Enter `/` or a path such as `/OIM` inside that folder.
-The Google Drive option requests read-only Drive access and scans the folder link provided. Review selections before import.
+Google Picker uses Google Identity Services with only drive.file and include_granted_scopes disabled. Enable Drive and Picker APIs for the same project as the web client. Configure picker.clientId, picker.appId (project number), and a public picker.developerKey restricted to picker.googleapis.com and the site plus https://docs.google.com/* for the iframe. Never add a client secret. Drive metadata and downloads happen in the browser. OAuth tokens do not go to the tutor API.
+The local option scans a read-only File System Access handle or a one-time webkitdirectory selection. Remembering a handle or Picker IDs uses IndexedDB per instructor and module. Users can disconnect and clear these selections. Firebase stores hashes for identifying changes. Each import requires review and explicit authorization.
 Never place an AI provider key or service account credential in frontend files.
 The backend is maintained separately in `ai-tutor-backend`.
 

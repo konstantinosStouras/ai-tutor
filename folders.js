@@ -1,3 +1,5 @@
+import {preparePicker,googleAccess,chooseDrive,scanDrive,classify,directoryFiles,fileListEntries,stageData,selectionRecord} from "./sources.js?v=20261218p1";
+
 const base64url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
     .replace(/\+/g, "-")
@@ -62,193 +64,249 @@ async function dropboxToken() {
 
 export const folderFields = `
   <div id="folder-fields" hidden>
-    <label>Folder location<input name="location" maxlength="1024"></label>
+    <label id="dropbox-path" hidden>Folder location<input name="location" maxlength="1024" placeholder="/OIM"></label>
     <p id="folder-help"></p>
-    <p>Selected content can go to Firebase and your configured AI providers for indexing and answers. Material you mark for student retrieval can appear in student answers after publication. <a href="./privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
-    <p>The tutor scans the selected folder and its subfolders. It remembers the location and file list for this module. Reconnect to check for changes.</p>
-    <div class="actions"><button type="button" id="scan-folder">Connect &amp; scan folder</button>
-    <button type="button" id="forget-folder" hidden>Disconnect</button></div>
+    <label class="check" id="remember-row" hidden><input type="checkbox" name="remember">Remember this selection on this browser for this module. Use a private device.</label>
+    <input id="directory-input" type="file" webkitdirectory multiple hidden>
+    <p id="connection-info"></p>
+    <div class="actions">
+      <button type="button" id="scan-folder">Connect &amp; scan folder</button>
+      <button type="button" id="check-changes" hidden>Check for changes</button>
+      <button type="button" id="fallback-folder" hidden>Use standard folder picker</button>
+      <button type="button" id="forget-folder" hidden>Disconnect</button>
+    </div>
     <p id="folder-status" role="status"></p><div id="folder-list"></div>
+    <p>Only import files you are authorized to use. Selected content can go to Firebase and your configured AI providers. Student retrieval materials may appear in answers after publication. <a href="./privacy.html#drive" target="_blank" rel="noopener">Privacy policy</a></p>
   </div>`;
 
-export function bindFolders({ form, moduleId, googleToken, api, esc, run, refreshRows, epoch }) {
-  const fields = form.elements;
-  const box = form.querySelector("#folder-fields"),
-    list = box.querySelector("#folder-list");
-  const status = box.querySelector("#folder-status"),
-    disconnect = box.querySelector("#forget-folder");
-  const button = form.querySelector("#submit-materials");
-  const mode = () => fields.mode.value;
-  let token,
-    scan,
-    saved,
-    sequence = 0;
-  function showSaved() {
-    disconnect.hidden = saved?.provider !== mode();
-    for (const option of fields.mode.options) {
-      const label = option.textContent.replace(/ · saved$/, "");
-      option.textContent = label + (option.value === saved?.provider ? " · saved" : "");
+const help = {
+  local: "Choose a course folder from this computer, including Google Drive for desktop, Dropbox or OneDrive. The browser reads files in subfolders to check for changes. Make cloud files available offline first. For native Google Docs, Slides and Sheets, choose Google Drive instead.",
+  picker: "Browse Google Drive and select one or more files. Use Ctrl or Shift to select several. File access is limited to items you choose. Google’s permission includes editing, but the tutor only reads. Docs and Slides export as PDF, Sheets as Excel. Choose new files separately.",
+  dropbox: "Enter / for Dropbox/Apps/Stouras Module Tutor or /OIM for its OIM subfolder. Read-only access is limited to the app folder. Reconnect to check subfolders for changes.",
+};
+export function bindFolders({form,moduleId,user,api,esc,run,refreshRows,epoch}) {
+  const fields=form.elements, mode=()=>fields.mode.value;
+  const get=id=>form.querySelector("#"+id);
+  const box=get("folder-fields"), list=get("folder-list"), status=get("folder-status");
+  const button=get("submit-materials"), connect=get("scan-folder"), again=get("check-changes");
+  const forget=get("forget-folder"),fallback=get("fallback-folder"),directory=get("directory-input");
+  const state={}, identity=JSON.stringify([user.uid,moduleId]);
+  const key=type=>identity+"/"+type;
+  let seq=0, batch, legacy=false, pickerReady=false, working=false, touched=false;
+  const hasHandles=typeof window.showDirectoryPicker==="function";
+  function reset(){
+    seq++; batch=null;
+    list.replaceChildren();list.onchange=null;status.textContent="";
+    if(!box.hidden)button.disabled=true;
+  }
+  function controls(){
+    const type=mode(), saved=state[type];
+    const drive=type==="picker",local=type==="local";
+    get("remember-row").hidden=!drive && !(local && hasHandles);
+    get("dropbox-path").hidden=type!=="dropbox";
+    fields.location.required=type==="dropbox";
+    get("connection-info").textContent=local && saved ? "Selected folder · "+saved.name :
+      drive && saved ? saved.refs.length+" selected Drive files. Choose more files to add to this list." :
+      drive && legacy ? "The old Drive connection is retired. Disconnect to forget its saved listing, then choose files." : "";
+    again.hidden=!(drive && saved || local && saved?.handle);
+    forget.hidden=!saved && !(drive && legacy);
+    fallback.hidden=!local || !hasHandles;
+    connect.textContent=drive?(saved?"Add from Google Drive":"Choose Google Drive files"):
+      local?(saved?"Choose another folder":"Choose folder"):"Connect & scan folder";
+    for(const el of [connect,again,forget,fallback])el.disabled=working;
+    for(const option of fields.mode.options) {
+      option.textContent=option.textContent.replace(/ · saved$/,"")+(state[option.value]?.saved?" · saved":"");
     }
   }
-  function reset() {
-    sequence++;
-    scan = token = null;
-    list.replaceChildren();
-    status.textContent = "";
-    if (!box.hidden) button.disabled = true;
+  async function ready(){
+    const current=seq;
+    try {
+      await preparePicker();pickerReady=true;
+      if(current===seq && mode()==="picker")status.textContent="";
+    }catch(error){if(current===seq)status.textContent=error.message}
+    finally{if(current===seq && mode()==="picker")controls()}
   }
-  function change() {
-    const cloud = ["drive", "dropbox"].includes(mode());
-    box.hidden = !cloud;
+  function change(){
+    const type=mode();
+    box.hidden=!Object.hasOwn(help,type);
     reset();
-    showSaved();
-    fields.location.value = saved?.provider === mode() ? saved.location : "";
-    fields.location.required = cloud;
-    fields.location.placeholder =
-      mode() === "drive" ? "https://drive.google.com/drive/folders/…" : "/OIM";
-    box.querySelector("#folder-help").textContent =
-      mode() === "drive"
-        ? "Paste a Google Drive folder link. Google asks for read access across your Drive. Use your tutor Google account. Docs and Slides are exported to PDF."
-        : "Use a folder inside Dropbox/Apps/Stouras Module Tutor. Enter / for this folder or /OIM for its OIM subfolder. Dropbox access is read-only and limited to the app folder.";
-    button.disabled = cloud;
-    if (cloud) button.textContent = "Import selected files";
+    fields.location.value=type==="dropbox"?state.dropbox?.location||"":"";
+    fields.remember.checked=!!state[type]?.saved;
+    get("folder-help").textContent=help[type]||"";
+    controls();
+    if(!box.hidden)button.textContent="Import selected files";
+    if(type==="picker" && !pickerReady){
+      status.textContent="Loading Google Picker…";connect.disabled=again.disabled=true;ready();
+    }
   }
-  fields.location.oninput = reset;
-  api("folder", { module: moduleId })
-    .then((result) => {
-      if (!form.isConnected || saved !== undefined || !result.provider) return;
-      saved = result;
-      if (mode() === saved.provider && !fields.location.value) change();
-      else showSaved();
-    })
-    .catch(() => {
-      status.textContent = "Could not load saved folder. Reconnect to scan.";
-    });
-  disconnect.onclick = (e) =>
-    run(async () => {
-      await api("disconnectFolder", { module: moduleId });
-      saved = null;
-      change();
-      status.textContent = "Folder forgotten. Imported snapshots remain until you remove them.";
-    }, e.currentTarget);
-  box.querySelector("#scan-folder").onclick = (e) =>
-    run(async () => {
-      if (!fields.location.reportValidity()) return;
-      reset();
-      const provider = mode(),
-        location = fields.location.value,
-        current = sequence;
-      const valid = () => current === sequence && form.isConnected;
-      try {
-        status.textContent = "Requesting read access…";
-        const credential = provider === "drive" ? await googleToken() : await dropboxToken();
-        if (!valid()) return;
-        status.textContent = "Scanning the folder and subfolders…";
-        const result = await api("scanFolder", { module: moduleId, provider, location, token: credential });
-        if (!valid()) return;
-        saved = { provider, location };
-        token = credential;
-        scan = result.scan;
-        showSaved();
-        const available = result.entries.filter((f) => ["New", "Updated"].includes(f.status));
-        const missing = result.missing || [];
-        status.textContent =
-          available.length +
-          " new or updated out of " +
-          result.entries.length +
-          " files. Review the selection before importing.";
-        list.innerHTML =
-          (missing.length
-            ? '<p class="warning">Missing from folder. Still in the tutor until you remove them. ' +
-              esc(missing.join(", ")) +
-              "</p>"
-            : "") +
-          (available.length
-            ? '<p>Review the list for private records. Likely sensitive files are unchecked by default.</p><label class="check"><input type="checkbox" id="all-files" checked> Select suggested changes</label><button type="button" id="only-pdfs">Select suggested PDFs only</button>'
-            : "") +
-          '<div class="folder-files">' +
-          result.entries
-            .map(
-              (f) =>
-                '<label class="check"><input type="checkbox" name="entry" value="' +
-                Number(f.index) +
-                '" ' +
-                (available.includes(f)
-                  ? f.sensitive
-                    ? "data-sensitive"
-                    : "checked"
-                  : f.status === "Unchanged"
-                    ? "data-rebuild"
-                    : "disabled") +
-                "><span>" +
-                esc(f.path || f.filename) +
-                "</span><small>" +
-                esc(f.status) +
-                (f.status === "Unchanged" ? " · Select to rebuild" : "") +
-                (f.sensitive ? " · Review" : "") +
-                "</small></label>",
-            )
-            .join("") +
-          "</div>";
-        const all = list.querySelector("#all-files");
-        const suggested = (i) => !i.hasAttribute("data-sensitive") && !i.hasAttribute("data-rebuild");
-        const entries = () => [...list.querySelectorAll("input[name=entry]:enabled")];
-        function updateSelection() {
-          const inputs = entries();
-          button.disabled = !inputs.some((i) => i.checked);
-          if (!all) return;
-          const changes = inputs.filter(suggested);
-          all.checked = changes.length > 0 && changes.every((i) => i.checked);
-          all.indeterminate = !all.checked && changes.some((i) => i.checked);
-        }
-        if (all) {
-          all.onchange = () => {
-            for (const i of entries()) i.checked = all.checked && suggested(i);
-          };
-          list.querySelector("#only-pdfs").onclick = () => {
-            for (const i of entries())
-              i.checked = suggested(i) && /\.pdf$/i.test(result.entries[i.value].filename);
-            updateSelection();
-          };
-        }
-        list.onchange = updateSelection;
-        updateSelection();
-      } catch (error) {
-        if (valid()) status.textContent = error.message;
+  fields.location.oninput=()=>{touched=true;reset()};
+  fields.remember.onchange=()=>{touched=true};
+  for(const type of ["local","picker"])selectionRecord(key(type)).then(record=>{
+    if(!record || state[type]!==undefined || !form.isConnected)return;
+    state[type]={...record,saved:true};
+    if(mode()===type && !touched && !batch && !working)fields.remember.checked=true;
+    controls();
+  }).catch(()=>{});
+  api("folder",{module:moduleId}).then(result=>{
+    if(!form.isConnected || state.dropbox!==undefined)return;
+    if(result?.provider==="dropbox"){
+      state.dropbox={...result,saved:true};
+      if(mode()==="dropbox"&&!fields.location.value)fields.location.value=result.location;
+    }
+    legacy=!!result?.legacyDrive;
+    controls();
+  }).catch(()=>{});
+  function render(result){
+    const changes=result.entries.filter(f=>["New","Updated"].includes(f.status));
+    const missing=result.missing||[];
+    status.textContent=changes.length+" new or updated out of "+result.entries.length+" files. Review the selection before importing.";
+    list.innerHTML=(missing.length?'<p class="warning">Missing from this scan. Still available until removed. '+esc(missing.join(", "))+"</p>":"")+
+      (changes.length?'<p>Review private records before importing. Spreadsheets and likely sensitive files start unchecked. Excel uses visible cells only. The original workbook is transferred if selected.</p><label class="check"><input type="checkbox" id="all-files"> Select suggested changes</label><div class="actions"><button type="button" id="only-pdfs">Select suggested PDFs only</button><button type="button" id="no-files">Clear selection</button></div>':"")+
+      '<div class="folder-files">'+result.entries.map(f=>{
+        const rebuild=f.status==="Unchanged"&&!f.locked;
+        const prop=changes.includes(f)?(f.sensitive?"data-sensitive":"checked"):rebuild?"data-rebuild":"disabled";
+        return '<label class="check"><input type="checkbox" name="entry" value="'+f.index+'" '+prop+
+          '><span>'+esc(f.path||f.filename)+'</span><small>'+esc(f.status)+(rebuild?" · Select to rebuild":"")+
+          (f.replaces?" · Student revision":"")+(f.sensitive?" · Review":"")+"</small></label>";
+      }).join("")+'</div><p id="chosen-count" role="status"></p>';
+    const all=get("all-files");
+    const inputs=()=>Array.from(list.querySelectorAll("input[name=entry]:enabled"));
+    const suggested=i=>!i.hasAttribute("data-sensitive")&&!i.hasAttribute("data-rebuild");
+    function update(){
+      const items=inputs(),chosen=items.filter(i=>i.checked);
+      const invalid=chosen.some(i=>result.entries[i.value].replaces)&&fields.audience.value!=="students";
+      get("chosen-count").textContent=chosen.length+" selected"+(invalid?". Choose Student retrieval for student revisions or deselect them.":"");
+      button.disabled=!chosen.length||invalid;
+      if(!all)return;
+      const recommended=items.filter(suggested);
+      all.disabled=!recommended.length;
+      all.checked=recommended.length>0&&recommended.every(i=>i.checked);
+      all.indeterminate=!all.checked&&recommended.some(i=>i.checked);
+    }
+    if(all) {
+      all.onchange=()=>{for(const i of inputs())i.checked=all.checked&&suggested(i);update()};
+      get("only-pdfs").onclick=()=>{for(const i of inputs())i.checked=suggested(i)&&/\.pdf$/i.test(result.entries[i.value].filename);update()};
+      get("no-files").onclick=()=>{for(const i of inputs())i.checked=false;update()};
+    }
+    list.onchange=update;update();
+  }
+  fields.audience.addEventListener("change",()=>list.onchange?.());
+  function busy(value){
+    working=value;
+    fields.mode.disabled=fields.location.disabled=fields.remember.disabled=value;
+    controls();
+  }
+  async function persist(type,record,remember){
+    const previous=state[type];
+    state[type]={...record,saved:false};
+    if(!remember&&!previous?.saved)return "";
+    try {
+      await selectionRecord(key(type),remember?record:null);
+      state[type].saved=remember;
+      return "";
+    } catch {return " Browser storage unavailable. Check saved connections before leaving this device."}
+  }
+  forget.onclick=()=>run(async()=>{
+    const type=mode();busy(true);reset();
+    try{
+      if(type==="dropbox" || type==="picker"&&legacy){
+        await api("disconnectFolder",{module:moduleId,provider:type==="picker"?"drive":"dropbox"});
+        legacy=false;
       }
-    }, e.currentTarget);
-  return {
-    change,
-    async stage(options, errors) {
-      const selected = [...list.querySelectorAll("input[name=entry]:checked:enabled")];
-      if (!selected.length || !token) throw Error("Connect a folder and select at least one file.");
-      const current = sequence,
-        user = epoch();
-      let done = 0;
-      for (const [i, input] of selected.entries()) {
-        if (epoch() !== user || sequence !== current || !form.isConnected) return;
-        status.textContent = "Importing " + (i + 1) + " of " + selected.length + "…";
-        try {
-          await api("importFile", {
-            ...options,
-            module: moduleId,
-            scan,
-            index: Number(input.value),
-            token,
-            rebuild: input.hasAttribute("data-rebuild"),
-          });
-          input.disabled = true;
-          input.checked = false;
-          input.parentElement.querySelector("small").textContent = "Staged";
+      if(type!=="dropbox" && state[type]?.saved)await selectionRecord(key(type),null);
+      state[type]=null;change();
+      status.textContent="Selection forgotten. Imported snapshots remain until you remove them.";
+    }finally{busy(false)}
+  });
+  async function scan(reuse=false,files=null){
+    if(working || !fields.location.reportValidity())return;
+    const type=mode(), saved=state[type],remember=fields.remember.checked;
+    if(type==="local" && !hasHandles && !files){directory.click();return}
+    if(type==="picker" && !pickerReady){await ready();if(pickerReady)status.textContent="Google Picker ready. Choose files to continue.";return}
+    reset();busy(true);
+    const current=seq,owner=epoch(),route=location.hash;
+    const valid=()=>current===seq&&owner===epoch()&&form.isConnected&&location.hash===route;
+    try{
+      let note="",result,token;
+      status.textContent="Requesting access…";
+      if(type==="dropbox"){
+        token=await dropboxToken();
+        if(!valid())return;
+        const location=fields.location.value;
+        status.textContent="Scanning Dropbox…";
+        result=await api("scanFolder",{module:moduleId,provider:type,location,token});
+        if(!valid())return;
+        state.dropbox={location,saved:true};legacy=false;
+      }else{
+        let items,group,record;
+        if(type==="picker"){
+          const access=await googleAccess(user.email);
+          if(!valid())return;
+          const refs=new Map((saved?.refs||[]).map(r=>[r.id,r]));
+          if(!reuse)for(const r of await chooseDrive(access))refs.set(r.id,r);
+          if(refs.size>300)throw Error("Select at most 300 files. Disconnect to start a new list.");
+          record={refs:[...refs.values()]};group="Drive";
+          status.textContent="Checking selected Drive files…";
+          items=await scanDrive(access,record.refs,valid);
+        }else{
+          if(files){
+            items=fileListEntries(files);group=files[0].webkitRelativePath.split("/")[0];record={name:group};
+          }else{
+            const handle=reuse?saved.handle:await window.showDirectoryPicker({mode:"read"});
+            if(reuse && await handle.requestPermission({mode:"read"})!=="granted")throw Error("Allow read access or choose the folder again.");
+            if(!valid())return;
+            status.textContent="Reading file names and subfolders…";
+            group=handle.name;record={name:group,handle};
+            items=await directoryFiles(handle,valid);
+          }
+        }
+        if(!valid())return;
+        status.textContent="Comparing "+items.length+" files with the module…";
+        const rows=await api("materials",{module:moduleId});
+        result=await classify(items,type,group,rows,valid);
+        if(!valid())return;
+        note=await persist(type,record,remember&&!files);
+        if(files){fields.remember.checked=false;note+=" Select this folder again to rescan."}
+      }
+      if(!valid())return;
+      batch={...result,token,valid,dropdown:type==="dropbox"};
+      render(result);status.textContent+=note;
+    } catch(error) {
+      if(valid())status.textContent=error.name==="AbortError"?"Selection cancelled. No files imported.":error.message;
+    }finally{busy(false)}
+  }
+  connect.onclick=()=>scan();
+  again.onclick=()=>scan(true);
+  fallback.onclick=()=>directory.click();
+  directory.onchange=()=>{const files=Array.from(directory.files);directory.value="";if(files.length)scan(false,files)};
+  return {change,async stage(options,errors){
+    const job=batch, selected=[...list.querySelectorAll("input[name=entry]:checked:enabled")];
+    if(working || !job?.valid() || !selected.length)throw Error("Scan and select at least one file.");
+    busy(true);list.inert=true;
+    let done=0;
+    try {
+      for(const [i,input] of selected.entries()){
+        if(!job.valid())return;
+        const f=job.entries[input.value];
+        status.textContent="Importing "+(i+1)+" of "+selected.length+" · "+f.filename;
+        try{
+          if(job.dropdown)await api("importFile",{...options,module:moduleId,scan:job.scan,index:f.index,token:job.token,rebuild:input.hasAttribute("data-rebuild")});
+          else{
+            if(f.replaces && options.audience!=="students")throw Error("Student revisions require student retrieval.");
+            const data=await stageData(f);
+            if(!job.valid())return;
+            await api("upload",{...options,...data,module:moduleId});
+          }
+          input.disabled=true;input.checked=false;
+          input.parentElement.querySelector("small").textContent="Staged";
           done++;
-        } catch (error) {
-          const li = document.createElement("li");
-          li.textContent = input.parentElement.querySelector("span").textContent + " — " + error.message;
-          errors.append(li);
+        }catch(error){
+          const li=document.createElement("li");li.textContent=(f.path||f.filename)+" — "+error.message;errors.append(li);
         }
       }
-      status.textContent = done + " of " + selected.length + " imported. Review the build next.";
+      if(!job.valid())return;
+      status.textContent=done+" of "+selected.length+" imported. Review the build next.";
       await refreshRows();
-    },
-  };
+    } finally {busy(false);list.inert=false;list.onchange?.()}
+  }};
 }

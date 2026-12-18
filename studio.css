@@ -288,3 +288,11 @@
     margin: 10px 0;
   }
 }
+
+#folder-fields, #folder-list { min-width: 0; overflow-wrap: anywhere; }
+#folder-fields .actions { flex-wrap: wrap; gap: 8px; }
+#folder-status:not(:empty), #chosen-count { color: #174e38; font-weight: 600; }
+#connection-info:empty, #folder-status:empty { display: none; }
+.folder-files span { min-width: 0; overflow-wrap: anywhere; }
+.folder-files small { text-align: right; }
+#scan-folder { background: #184636; color: white; }
