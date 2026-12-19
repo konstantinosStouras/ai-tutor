@@ -1,3 +1,4 @@
+import { groups, place, visual, excerpts, markedContext } from "./reader.js?v=20261219c1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261218";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
@@ -120,11 +121,39 @@ function bindConversationSidebar() {
   window.addEventListener("resize", sync, {signal: sidebarEvents.signal});
 }
 let sidebarEvents = new AbortController();
+const sourceTitle = s => s.filename.replace(/\.(pdf|pptx?|docx?|xlsx?|txt|md)$/i,"").replace(/_/g," ");
+const sourceType = s => s.studentUpload ? "Attachment" : /\.pptx?$/i.test(s.filename) ? "PowerPoint" :
+  /\.pdf$/i.test(s.filename) ? "PDF" : /\.docx?$/i.test(s.filename) ? "Word" : /\.xlsx?$/i.test(s.filename) ? "Excel" : "Reading";
+function citationLabel(s) {
+  return esc(place(s).replace(/^Document excerpt$/, "Document").replace(/^Text excerpt$/, "Text"));
+}
+function quoted(x) {
+  return (x.prefix ? "… " : "") + "<mark>" + esc(x.text) + "</mark>" + (x.suffix ? " …" : "");
+}
+const quoteCount = n => n + (n===1 ? " passage" : " passages");
+function sourceChips(r, reviewConversation) {
+  const sources = groups(r.sources);
+  if (!sources.length) return "";
+  return '<div class="citation-row">' + sources.map((group,i) => {
+    const s=group[0], ids=esc(JSON.stringify(group.map(x=>x.id)));
+    const attrs = reviewConversation
+      ? `data-review-source="${ids}" data-conversation="${esc(reviewConversation)}"`
+      : `data-source="${ids}"`;
+    const label=esc(sourceTitle(s));
+    return `<button type="button" class="source-chip" ${attrs} data-request="${esc(r.id)}" title="${esc(s.filename)}" aria-haspopup="dialog"><span class="source-num">${i+1}</span><span class="citation-name">${label}</span><span class="citation-page">${citationLabel(s)}</span></button>`;
+  }).join("") + "</div>";
+}
 function answerSources(answer) {
   if (!answer?.sources?.length) return "";
-  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources for this answer</h2>${answer.sources.map(s =>
-    `<button class="source-card" data-source="${esc(s.id)}" data-request="${esc(answer.id)}"><strong>▤ ${esc(s.filename)} · ${esc(s.locator)}</strong>${s.text ? `<blockquote>${esc(s.text.slice(0, 240))}${s.text.length > 240 ? "…" : ""}</blockquote>` : ""}</button>`
-  ).join("")}</aside>`;
+  const sources=groups(answer.sources);
+  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources <span>${sources.length}</span></h2>${sources.map((group,i)=>{
+    const s=group[0], best=excerpts(group,answer,1)[0];
+    return `<button class="source-card" data-source="${esc(JSON.stringify(group.map(x=>x.id)))}" data-request="${esc(answer.id)}" aria-haspopup="dialog">
+      <span class="source-meta"><span class="source-num">${i+1}</span>${sourceType(s)}<span aria-hidden="true">·</span>${citationLabel(s)}</span>
+      <strong>${esc(sourceTitle(s))}</strong>
+      ${best ? `<span class="extract" dir="auto">${best.visual ? '<small>AI visual description</small>' : ""}${quoted(best)}</span>` : ""}
+      <span class="open-reader">Read ${quoteCount(group.length)} <span aria-hidden="true">↗</span></span></button>`;
+  }).join("")}</aside>`;
 }
 function shell(content, selected = null, student = false) {
   if ($("#source").open) $("#source").close();
@@ -664,7 +693,7 @@ const actions = {
     $(`#review-${conversation}`).innerHTML = rs
       .map(
         (r) =>
-          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the student’s chat; retained for instructor review.</p>" : ""}<h3>Student question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3><p>${esc(r.answer || r.error?.message || "Pending")}</p>${(r.sources || []).map((s) => `<button class="source-chip" data-review-source="${esc(s.id)}" data-request="${r.id}" data-conversation="${conversation}">${esc(s.filename)} · ${esc(s.locator)}</button>`).join("")}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
+          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the student’s chat; retained for instructor review.</p>" : ""}<h3>Student question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3><p>${esc(r.answer || r.error?.message || "Pending")}</p>${sourceChips(r, conversation)}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
       )
       .join("");
     document
@@ -679,6 +708,7 @@ const actions = {
                 x.dataset.request,
                 x.dataset.reviewSource,
                 true,
+                rs.find(r=>r.id===x.dataset.request),
               ),
             )),
       );
@@ -695,26 +725,36 @@ async function downloadExport(module, review = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-async function showSource(
-  module,
-  conversation,
-  request,
-  source,
-  review = false,
-) {
-  const route = renderSequence, view = chatGeneration;
-  const s = await api("source", {
-    module,
-    conversation,
-    request,
-    source,
-    review,
-  });
-  if (route !== renderSequence || view !== chatGeneration) return;
-  $("#source-content").innerHTML =
-    `<h3>${esc(s.filename)}</h3><p class="muted">${esc(s.locator)} · material version ${esc(s.version.slice(0, 12))}</p><pre>${esc(s.text)}</pre>`;
-  $("#source").showModal();
+let sourceSequence=0;
+async function showSource(module, conversation, request, source, review = false, reviewMessage = null) {
+  const route=renderSequence, view=chatGeneration, turn=++sourceSequence;
+  const message=reviewMessage || state.messages.find(r=>r.id===request) || {};
+  const records = await Promise.all(JSON.parse(source).map((id,i)=>
+    api("source", {module,conversation,request,source:id,review,includeContext:i===0})
+  ));
+  if (route!==renderSequence || view!==chatGeneration || turn!==sourceSequence) return;
+  const s=records[0], dialog=$("#source"), content=$("#source-content");
+  const snippets=excerpts(records,message,records.length);
+  const number=groups(message.sources).findIndex(group=>group.some(x=>x.id===s.id))+1;
+  const page=s.pageText, locator=place(s);
+  const context=page ? [{text:page, visual:false}] : records.map(x=>({text:x.text,visual:visual(x)}));
+  const title=page ? "Read "+locator.toLowerCase()+" in context" : "Show surrounding text";
+  const details=context.map(x=>`<p dir="auto">${x.visual?"<small>AI visual description</small>":""}${markedContext(x.text,snippets.filter(p=>p.visual===x.visual),esc)}</p>`).join("");
+  content.innerHTML = `<div class="reader-head"><div class="source-meta">${number?'<span class="source-num">'+number+'</span>':""}${sourceType(s)}<span aria-hidden="true">·</span><strong>${citationLabel(s)}</strong></div>
+    <h2 id="reading-title" title="${esc(s.filename)}">${esc(sourceTitle(s))}</h2></div>
+    <div class="reader-body">${snippets.map((q,i)=>`<section class="reader-quote">
+      <div class="quote-label">${q.visual?"AI visual description":"Source text"}${snippets.length>1 ? " · "+(i+1)+" of "+snippets.length : ""}</div>
+      <blockquote dir="auto">${quoted(q)}</blockquote></section>`).join("")}
+    <details class="reader-context"><summary>${esc(title)}</summary>${details}</details></div>`;
+  dialog.classList.add("reading");
+  dialog.setAttribute("aria-labelledby","reading-title");
+  dialog.showModal();
+  dialog.scrollTop=0;
 }
+$("#source").addEventListener("close",()=>{
+  $("#source").classList.remove("reading");
+  $("#source").removeAttribute("aria-labelledby");
+});
 $("#close-source").onclick = () => $("#source").close();
 function composer(paused) {
   const disabled = paused ? "disabled" : "";
@@ -769,7 +809,7 @@ function bindAttachments() {
 }
 
 let chatGeneration = 0;
-async function chat(m, preview = false) {
+async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
   if (state.chatModule !== m.id || state.preview !== preview) {
@@ -786,7 +826,7 @@ async function chat(m, preview = false) {
   sidebarEvents.abort();
   // A transient history failure must not discard a completed reply or lock the composer.
   let conversations = [];
-  try { conversations = await api("conversations", { module: m.id, preview }); }
+  try { conversations = recent ?? await api("conversations", { module: m.id, preview }); }
   catch (error) {
     if (!current()) return;
     notify("Recent conversations could not be loaded. " + error.message);
@@ -810,6 +850,14 @@ async function chat(m, preview = false) {
   const { signal } = sidebarEvents;
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
   let recording = null, sending = false, historySelection = 0;
+  box.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 ||
+        e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    if (!e.repeat && !sending && !m.paused && !box.readOnly && box.value.trim()) box.form.requestSubmit();
+  });
+  box.setAttribute("enterkeyhint", "send");
+  box.title = "Enter to send · Shift+Enter for a new line";
   function lockComposer(locked) {
     box.readOnly = locked;
     document.querySelectorAll("#add-file, #student-file, #remove-file, #voice-file, #dictate, [data-picker], [data-starter], #cancel-edit, [data-delete-request], [data-edit-request], #conversation-title button").forEach(control => {
@@ -965,12 +1013,24 @@ async function chat(m, preview = false) {
         if (!current()) return;
         accepted = true;
         if (r.status === "pending") throw Error("The tutor is still preparing the answer.");
-        const messages = await api("messages", { module: m.id, conversation, preview });
-        if (!current()) return;
-        state.messages = messages;
+        // The server returns the saved answer. Do not fetch the whole history twice
+        // before displaying it. Reopening a thread still reads the canonical records.
+        const editIndex = replaces ? state.messages.findIndex(x=>x.id===replaces) : -1;
+        const immediate = r.status==="completed" && !r.error && (!replaces || editIndex>=0);
+        let recent = null;
+        if (immediate) {
+          const before = editIndex>=0 ? state.messages.slice(0,editIndex) : state.messages;
+          state.messages = [...before.filter(x=>x.id!==request), {...r, question, id:request}];
+          const title = currentConversation?.title || question.slice(0,90);
+          recent = [{...currentConversation, id:conversation,title,preview}, ...state.conversations.filter(x=>x.id!==conversation)];
+        } else {
+          const messages = await api("messages", { module: m.id, conversation, preview });
+          if (!current()) return;
+          state.messages = messages;
+        }
         state.editing = null;
         state.pending = null;
-        await chat(m, preview);
+        await chat(m, preview, recent);
         if (r.error && route === renderSequence && conversation === state.conversation)
           notify(r.error.message + (replaces ? " Your original exchange is unchanged." : ""));
       } catch (error) {
@@ -1076,6 +1136,7 @@ async function chat(m, preview = false) {
   $("#messages").scrollTop = $("#messages").scrollHeight;
 }
 function englishMarkup(r) {
+  if ((!r.questionEnglish || r.questionEnglish===r.question) && (!r.answerEnglish || r.answerEnglish===r.answer)) return "";
   if (!r.questionEnglish && !r.answerEnglish) return "";
   return '<details class="english"><summary>English translation</summary><p dir="auto">' + esc(r.questionEnglish || "") + '</p><p dir="auto">' + esc(r.answerEnglish || "") + '</p></details>';
 }
@@ -1088,7 +1149,7 @@ async function blobBase64(blob) {
   });
 }
 function messageMarkup(r) {
-  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto"><p>${esc(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}</p>${r.example ? `<div class="example"><strong>Generated practice example</strong><p>${esc(r.example)}</p></div>` : ""}<div>${(r.sources || []).map((s) => `<button class="source-chip" data-source="${esc(s.id)}" data-request="${r.id}">▣ ${esc(s.filename)} · ${esc(s.locator)}</button>`).join("")}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${r.id}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${r.id}">Not helpful</button><button data-feedback="issue" data-request="${r.id}">⚑ Report an issue</button></div></article>`;
+  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto"><p>${esc(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}</p>${r.example ? `<div class="example"><strong>Generated practice example</strong><p>${esc(r.example)}</p></div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${r.id}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${r.id}">Not helpful</button><button data-feedback="issue" data-request="${r.id}">⚑ Report an issue</button></div></article>`;
 }
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);

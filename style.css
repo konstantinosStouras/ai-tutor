@@ -487,8 +487,10 @@ td > button {
   border-radius: 20px;
   background: #fffefa;
 }
-.composer:focus-within { border-color: var(--green); }
-.composer textarea { display: block; min-height: 48px; padding: 8px; border: 0; background: transparent; }
+.composer:focus-within { border-color: var(--green); box-shadow:0 0 0 2px #103c2a15; }
+.composer textarea { display: block; min-height: 48px; padding: 8px; border: 0; background: transparent; resize:none; max-height:34svh; field-sizing:content; }
+.composer textarea:focus { outline:none; }
+@media (forced-colors:active) { .composer:focus-within { outline:2px solid Highlight; } }
 .composer-tools { display: flex; align-items: center; gap: 4px; }
 .composer-tools > button {
   flex: none;
@@ -750,4 +752,42 @@ pre {
     margin-bottom: 12px;
     font-size: 13px;
   }
+}
+.citation-row {display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 8px;min-width:0}
+.source-chip {display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%;margin:0;border-radius:20px;padding:5px 11px 5px 6px;background:#f6f7f1;border-color:#dde3d8;line-height:1.35;color:#274735}
+.citation-name {font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:23ch}
+.citation-page {font-size:12px;border-left:1px solid #d2dacf;padding-left:8px;max-width:46%}
+.source-num {flex:none;display:inline-grid;place-items:center;width:22px;height:22px;background:#174632;color:white;font-size:12px;border-radius:50%;font-weight:700;font-variant-numeric:tabular-nums}
+.sources h2 {display:flex;align-items:center;gap:9px;margin:4px 0 18px;font-size:20px}
+.sources h2 span {font:600 12px/1 "DM Sans",sans-serif;background:#e8e8dd;padding:5px 8px;border-radius:30px}
+.source-card {display:block;border-radius:14px;padding:18px;margin:0 0 14px;box-shadow:0 2px 3px #122e1c05}
+.source-card:hover,.source-chip:hover {background:#fffef9;border-color:#9caa93;box-shadow:0 2px 8px #122e1c0c}
+.source-meta {display:flex;align-items:center;gap:8px;color:#425b49;font-weight:600;font-size:13px}
+.source-card>strong {display:block;line-height:1.45;font-size:15px;margin-top:12px}
+.extract {display:block;padding:0 0 0 12px;margin:14px 0 15px;border-left:2px solid #d9c477;font-size:14px;line-height:1.72;color:#393d36}
+.source-card small,.reader-context small {display:block;font-weight:600;margin-bottom:4px}
+.source-card mark,.reading mark {background:linear-gradient(transparent 8%,#ffed86 8%,#ffed86 94%,transparent 94%);color:inherit;box-decoration-break:clone;-webkit-box-decoration-break:clone;padding:0 .06em;border-radius:2px}
+.open-reader {display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:#1b513a}
+.open-reader span {font-size:18px;line-height:1}
+#source.reading {background:#fffefb;color:#1c3025;padding:0;border:none;width:min(670px,calc(100% - 32px));border-radius:18px;box-shadow:0 30px 90px #0e271a36;max-height:85svh}
+#source.reading::backdrop {background:#0d211bac;backdrop-filter:blur(3px)}
+#source.reading>h2 {display:none}
+.reading #close-source {position:sticky;top:16px;margin:16px 16px 0 0;width:38px;height:38px;padding:0;border-radius:50%;font:400 25px/1 Arial;color:#294a36}
+.reader-head {padding:30px 70px 23px 36px;border-bottom:1px solid #e8e7de}
+.reader-head h2 {font-size:clamp(19px,3vw,24px);margin:14px 0 0;letter-spacing:-.02em;color:#103c2a;line-height:1.38}
+.reader-head .source-meta strong {font:700 14px/1.3 "DM Sans",sans-serif}
+.reader-body {padding:26px 36px}
+.reader-quote+.reader-quote {margin-top:24px}
+.quote-label {font-size:12px;font-weight:700;letter-spacing:.065em;text-transform:uppercase;color:#596858}
+.reader-quote blockquote {margin:9px 0 0;line-height:1.78;font-size:clamp(17px,2.1vw,20px);font-family:Georgia,serif;color:#17231b}
+.reader-context {margin-top:25px;border-top:1px solid #e6e5db;border-bottom:1px solid #e6e5db;padding:15px 0}
+.reader-context summary {cursor:pointer;color:#164a34;font-weight:600;font-size:14px}
+.reader-context p {line-height:1.8;font-size:16px;margin:16px auto 4px;white-space:normal;color:#333d36}
+@media (max-width:600px) {
+  .reader-head {padding:24px 58px 18px 22px}
+  .reader-body {padding:22px}
+  .reading #close-source {margin:12px 12px 0 0;top:12px}
+  .source-chip {gap:5px}
+  .citation-name {max-width:16ch}
+  .citation-page {flex-shrink:0}
 }
