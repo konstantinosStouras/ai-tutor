@@ -457,6 +457,8 @@ form > button {
   background: transparent;
   padding: 7px;
 }
+.feedback button[aria-pressed=true] {background:#e3eddf;color:#103c2a;font-weight:600}
+.feedback button[aria-pressed=true]::after {content:"  ✓"}
 .feedback {
   display: flex;
   flex-wrap: wrap;

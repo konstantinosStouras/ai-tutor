@@ -122,7 +122,7 @@ function bindConversationSidebar() {
 }
 let sidebarEvents = new AbortController();
 const sourceTitle = s => s.filename.replace(/\.(pdf|pptx?|docx?|xlsx?|txt|md)$/i,"").replace(/_/g," ");
-const sourceType = s => s.studentUpload ? "Attachment" : /\.pptx?$/i.test(s.filename) ? "PowerPoint" :
+const sourceType = s => s.threadRecord ? "Chat" : s.studentUpload ? "Attachment" : /\.pptx?$/i.test(s.filename) ? "PowerPoint" :
   /\.pdf$/i.test(s.filename) ? "PDF" : /\.docx?$/i.test(s.filename) ? "Word" : /\.xlsx?$/i.test(s.filename) ? "Excel" : "Reading";
 function citationLabel(s) {
   return esc(place(s).replace(/^Document excerpt$/, "Document").replace(/^Text excerpt$/, "Text"));
@@ -773,7 +773,7 @@ function composer(paused) {
       <button id="dictate" type="button" aria-label="Speak your question" title="Speak your question" aria-pressed="false" ${disabled}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
       </button>
-      <button type="submit" class="primary" aria-label="${send}" title="${send}" ${disabled}>↑</button>
+      <button type="submit" class="primary" aria-label="${send}" title="${send} · Enter" ${disabled}>↑</button>
     </div>
   </form><p id="voice-status" role="status"></p>`;
 }
@@ -1066,6 +1066,15 @@ async function chat(m, preview = false, recent = null) {
             ),
           )),
     );
+  function displayRatings() {
+    const ratings=new Map(state.messages.map(r=>[r.id,r.feedback?.rating]));
+    document.querySelectorAll("[data-feedback]").forEach(b=>{
+      b.setAttribute("aria-pressed",String(ratings.get(b.dataset.request)===b.dataset.feedback));
+      b.title=b.dataset.feedback==="issue"?"Send a note for instructor review":
+        "Help rank course sources for similar questions in this module";
+    });
+  }
+  displayRatings();
   document.querySelectorAll("[data-feedback]").forEach(
     (b) =>
       (b.onclick = () =>
@@ -1078,14 +1087,20 @@ async function chat(m, preview = false, recent = null) {
             if (value === null) return;
             issue = value;
           }
-          await api("feedback", {
+          const result = await api("feedback", {
             module: m.id,
             conversation,
             request: b.dataset.request,
             rating: b.dataset.feedback,
             issue,
           });
-          if (current()) notify("Feedback recorded. Thank you.");
+          if (!current()) return;
+          const record=state.messages.find(r=>r.id===b.dataset.request);
+          if(record)record.feedback={rating:b.dataset.feedback,issue};
+          displayRatings();
+          notify(result?.applied
+            ? "Rating saved. It will help rank sources for similar questions in this "+(preview?"preview.":"module.")
+            : b.dataset.feedback==="issue" ? "Issue saved for instructor review." : "Rating saved for instructor review.");
         }, b)),
   );
   const titleForm = $("#conversation-title");
