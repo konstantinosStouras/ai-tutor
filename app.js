@@ -759,7 +759,7 @@ $("#close-source").onclick = () => $("#source").close();
 function composer(paused) {
   const disabled = paused ? "disabled" : "";
   const send = state.editing ? "Save & regenerate" : "Send question";
-  return `<form id="ask" class="composer">
+  return `<div class="composer-dock"><form id="ask" class="composer">
     <textarea id="question" rows="2" maxlength="4000" required aria-label="Ask about your module" placeholder="Ask about your module…" ${disabled}></textarea>
     <div class="composer-tools">
       <button id="add-file" type="button" aria-expanded="false" aria-controls="file-options" aria-label="Add attachment" title="Add attachment" ${disabled}>+</button>
@@ -775,7 +775,7 @@ function composer(paused) {
       </button>
       <button type="submit" class="primary" aria-label="${send}" title="${send} · Enter" ${disabled}>↑</button>
     </div>
-  </form><p id="voice-status" role="status"></p>`;
+  </form><p id="voice-status" role="status"></p></div>`;
 }
 
 function bindAttachments() {
@@ -995,6 +995,7 @@ async function chat(m, preview = false, recent = null) {
         "beforeend",
         '<p id="thinking" role="status">Finding module evidence and preparing an answer…</p>',
       );
+      $("#thinking").scrollIntoView({block:"center"});
       try {
         if (!state.pending && file) {
           attachments = [{ filename: file.name, data: await blobBase64(file) }];
@@ -1148,12 +1149,26 @@ async function chat(m, preview = false, recent = null) {
     });
   if (state.pending) showRetry();
   else if (state.editing) $("#question").value = state.messages.find(r => r.id === state.editing)?.question || "";
-  $("#messages").scrollTop = $("#messages").scrollHeight;
+  if (state.messages.length || state.editing) {
+    const target=state.editing ? box : $("#messages .answer:last-child");
+    if(target)target.scrollIntoView({block:state.editing?"center":"start"});
+  } else if (recent === null) {
+    window.scrollTo(0,0);
+  }
 }
 function englishMarkup(r) {
-  if ((!r.questionEnglish || r.questionEnglish===r.question) && (!r.answerEnglish || r.answerEnglish===r.answer)) return "";
   if (!r.questionEnglish && !r.answerEnglish) return "";
-  return '<details class="english"><summary>English translation</summary><p dir="auto">' + esc(r.questionEnglish || "") + '</p><p dir="auto">' + esc(r.answerEnglish || "") + '</p></details>';
+  // Old records may contain an English paraphrase or spelling correction.
+  // The original answer is authoritative when its English copy is identical.
+  const normal = s => (s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
+  if (/^en(?:-|$)/i.test(r.questionLanguage || "")) return "";
+  const translatedQ = r.questionEnglish && normal(r.question)!==normal(r.questionEnglish);
+  const translatedA = r.answerEnglish && normal(r.answer)!==normal(r.answerEnglish);
+  if (r.answerEnglish && !translatedA) return "";
+  if (!translatedA && !translatedQ) return "";
+  return '<details class="english"><summary>English translation</summary>' +
+    (translatedQ ? '<p dir="auto">'+esc(r.questionEnglish)+'</p>' : "") +
+    (translatedA ? '<p dir="auto">'+esc(r.answerEnglish)+'</p>' : "") + '</details>';
 }
 async function blobBase64(blob) {
   return new Promise((resolve, reject) => {

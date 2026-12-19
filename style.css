@@ -410,10 +410,25 @@ form > button {
   flex-direction: column;
   gap: 20px;
   min-height: 220px;
-  flex: 1;
-  max-height: 58svh;
-  overflow: auto;
+  flex: 1 0 auto;
+  overflow: visible;
   padding: 4px;
+}
+.chat-shell .main {margin-block:0}
+.chat, .messages, .chat-layout {min-width:0}
+.chat {align-self:start;min-height:calc(100svh - 60px)}
+.composer-dock {
+  position:sticky;
+  bottom:0;
+  z-index:3;
+  padding:12px 0 max(8px,env(safe-area-inset-bottom));
+  background:linear-gradient(to bottom,transparent,#f7f5ef 12px);
+}
+.composer-dock .composer {box-shadow:0 3px 14px #173a2909}
+.messages .answer {scroll-margin-top:20px;scroll-margin-bottom:175px}
+html:has(#source[open]) {overflow:hidden}
+@media(min-width:1051px) {
+  .sources {position:sticky;top:24px;align-self:start}
 }
 .question {
   align-self: flex-end;
@@ -625,9 +640,6 @@ pre {
     border-top: 1px solid var(--line);
     padding: 15px 0;
   }
-  .messages {
-    max-height: none;
-  }
   .shell {
     grid-template-columns: 215px 1fr;
   }
@@ -710,7 +722,11 @@ pre {
   }
   .chat-shell .sidebar {
     min-width: 0;
-    position: relative;
+    position:sticky;
+    top:0;
+    height:100dvh;
+    overflow-y:auto;
+    scrollbar-width:thin;
     overflow-wrap: anywhere;
   }
   .chat-shell .brand {
