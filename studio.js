@@ -1,3 +1,4 @@
+import { prose } from "./prose.js?v=20261219f1";
 const steps = [
   ["materials", "Add materials"],
   ["build", "Build AI Tutor"],
@@ -270,9 +271,8 @@ function results(r, esc) {
             esc(row.excerpt) +
             "</blockquote>"
           : "") +
-        "<h4>Tutor answer</h4><p>" +
-        esc(row.answer) +
-        "</p>" +
+        "<h4>Tutor answer</h4>" +
+        prose(row.answer) +
         row.sources
           .map(
             (s) =>

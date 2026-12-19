@@ -1,5 +1,7 @@
-import { groups, place, visual, excerpts, markedContext } from "./reader.js?v=20261219c1";
-import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261218";
+import { prose } from "./prose.js?v=20261219f1";
+import { reportPage, inbox } from "./reports.js?v=20261219f1";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261219f1";
+import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
@@ -128,7 +130,8 @@ function citationLabel(s) {
   return esc(place(s).replace(/^Document excerpt$/, "Document").replace(/^Text excerpt$/, "Text"));
 }
 function quoted(x) {
-  return (x.prefix ? "… " : "") + "<mark>" + esc(x.text) + "</mark>" + (x.suffix ? " …" : "");
+  const value=x.visual ? x.text.replace(/\*\*([^*]+)\*\*/g,"$1") : x.text;
+  return (x.prefix ? "… " : "") + "<mark>" + esc(value) + "</mark>" + (x.suffix ? " …" : "");
 }
 const quoteCount = n => n + (n===1 ? " passage" : " passages");
 function sourceChips(r, reviewConversation) {
@@ -270,6 +273,7 @@ const tabs = [
   ["access", "Student access"],
   ["conversations", "Conversations"],
   ["analytics", "Analytics"],
+  ["feedback", "Feedback"],
   ["privacy", "Privacy & retention"],
 ];
 async function admin(m, tab = "overview") {
@@ -279,6 +283,7 @@ async function admin(m, tab = "overview") {
   let panel, review;
   if (tab === "build" || tab === "quality")
     panel = await studio(m, tab, { api, esc, run, render, notify });
+  if (tab === "feedback") panel = await inbox(m, { api, run, notify });
   let content = "";
   if (tab === "overview")
     content = `<form id="draft" class="card form">${details(c)}<button class="primary">Save draft</button></form>`;
@@ -328,7 +333,7 @@ async function admin(m, tab = "overview") {
       <label>Student URL<input readonly value="${esc(new URL(studentPath(m.slug), location.origin).href)}"></label></form>`;
   if (tab === "privacy") {
     const reqs = await api("deletionRequests", { module: m.id });
-    content = `<form id="draft" class="card form"><h2>Retention & quotas</h2>${input("Conversation retention (7–365 days)", "retentionDays", c.retentionDays, "number")}${input("Module questions per day (1–5000)", "dailyQuota", c.dailyQuota, "number")}${input("Questions per student per day (1–100)", "studentDailyQuota", c.studentDailyQuota, "number")}<p>Daily maintenance permanently deletes conversations past their last-activity retention window. Publish changes to apply them to students. Audit metadata is kept for 365 days. No institutional approval or legal compliance is claimed.</p><button class="primary">Save draft</button></form><h3>Student erasure requests</h3>${reqs.map((r) => `<p>${esc(r.email)} · ${esc(r.state)} ${r.state === "requested" ? `<button data-action="approveDeletion" data-request="${r.id}">Approve permanent erasure</button>` : ""}</p>`).join("") || "<p>No requests.</p>"}<p><a href="#/privacy/${m.id}">Read student privacy details</a></p>`;
+    content = `<form id="draft" class="card form"><h2>Retention & quotas</h2>${input("Conversation retention (7–365 days)", "retentionDays", c.retentionDays, "number")}${input("Module questions per day (1–5000)", "dailyQuota", c.dailyQuota, "number")}${input("Questions per student per day (1–100)", "studentDailyQuota", c.studentDailyQuota, "number")}<p>Daily maintenance permanently deletes conversations past their last-activity retention window. Publish changes to apply them to students. Audit metadata is kept for 365 days. No institutional approval or legal compliance is claimed.</p><button class="primary">Save draft</button></form><h3>Student erasure requests</h3>${reqs.map((r) => `<p>${esc(r.email)} · ${esc(r.state)} ${r.state === "requested" ? `<button data-action="approveDeletion" data-request="${esc(r.id)}">Approve permanent erasure</button>` : ""}</p>`).join("") || "<p>No requests.</p>"}<p><a href="#/privacy/${m.id}">Read student privacy details</a></p>`;
   }
   if (tab === "conversations") {
     const cs = await api("conversations", { module: m.id, review: true });
@@ -693,7 +698,7 @@ const actions = {
     $(`#review-${conversation}`).innerHTML = rs
       .map(
         (r) =>
-          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the student’s chat; retained for instructor review.</p>" : ""}<h3>Student question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3><p>${esc(r.answer || r.error?.message || "Pending")}</p>${sourceChips(r, conversation)}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
+          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the student’s chat; retained for instructor review.</p>" : ""}<h3>Student question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3>${prose(r.answer || r.error?.message || "Pending")}${sourceChips(r, conversation)}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
       )
       .join("");
     document
@@ -734,22 +739,20 @@ async function showSource(module, conversation, request, source, review = false,
   ));
   if (route!==renderSequence || view!==chatGeneration || turn!==sourceSequence) return;
   const s=records[0], dialog=$("#source"), content=$("#source-content");
-  const snippets=excerpts(records,message,records.length);
   const number=groups(message.sources).findIndex(group=>group.some(x=>x.id===s.id))+1;
-  const page=s.pageText, locator=place(s);
-  const context=page ? [{text:page, visual:false}] : records.map(x=>({text:x.text,visual:visual(x)}));
-  const title=page ? "Read "+locator.toLowerCase()+" in context" : "Show surrounding text";
-  const details=context.map(x=>`<p dir="auto">${x.visual?"<small>AI visual description</small>":""}${markedContext(x.text,snippets.filter(p=>p.visual===x.visual),esc)}</p>`).join("");
   content.innerHTML = `<div class="reader-head"><div class="source-meta">${number?'<span class="source-num">'+number+'</span>':""}${sourceType(s)}<span aria-hidden="true">·</span><strong>${citationLabel(s)}</strong></div>
     <h2 id="reading-title" title="${esc(s.filename)}">${esc(sourceTitle(s))}</h2></div>
-    <div class="reader-body">${snippets.map((q,i)=>`<section class="reader-quote">
-      <div class="quote-label">${q.visual?"AI visual description":"Source text"}${snippets.length>1 ? " · "+(i+1)+" of "+snippets.length : ""}</div>
-      <blockquote dir="auto">${quoted(q)}</blockquote></section>`).join("")}
-    <details class="reader-context"><summary>${esc(title)}</summary>${details}</details></div>`;
+    <div class="reader-body">${s.threadRecord ? records.map(r=>prose(r.text)).join("") : sourcePage(records,message,esc)}</div>`;
   dialog.classList.add("reading");
   dialog.setAttribute("aria-labelledby","reading-title");
   dialog.showModal();
   dialog.scrollTop=0;
+  const mark=content.querySelector("mark");
+  if(mark){
+    const header=content.querySelector(".reader-head").offsetHeight;
+    const offset=mark.getBoundingClientRect().top-dialog.getBoundingClientRect().top;
+    if(offset>dialog.clientHeight*.65) dialog.scrollTop=Math.max(0,offset-header-(dialog.clientHeight-header)*.26);
+  }
 }
 $("#source").addEventListener("close",()=>{
   $("#source").classList.remove("reading");
@@ -813,6 +816,7 @@ async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
   if (state.chatModule !== m.id || state.preview !== preview) {
+    state.reportReturn=null;
     state.conversation = crypto.randomUUID();
     state.messages = [];
     state.chatModule = m.id;
@@ -888,7 +892,7 @@ async function chat(m, preview = false, recent = null) {
       const result = await api("transcribe", { module: m.id, preview, mime, audio });
       if (!current() || box.readOnly) return;
       box.value = (box.value + " " + result.text).trim(); box.focus();
-      status.textContent = "Review or edit your transcript, then send. English translations appear with the reply.";
+      status.textContent = "Review or edit your transcript, then send.";
     } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
     finally { e.target.value = ""; }
   });
@@ -932,7 +936,7 @@ async function chat(m, preview = false, recent = null) {
           const result = await api("transcribe", { module: m.id, preview, mime, audio });
           if (!current() || box.readOnly) return;
           box.value = (box.value + " " + result.text).trim(); box.focus();
-          status.textContent = "Review or edit your transcript, then send. English translations appear with the reply.";
+          status.textContent = "Review or edit your transcript, then send.";
         } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
         finally { if (current() && !box.readOnly) button.disabled = false; }
       });
@@ -1071,37 +1075,33 @@ async function chat(m, preview = false, recent = null) {
     const ratings=new Map(state.messages.map(r=>[r.id,r.feedback?.rating]));
     document.querySelectorAll("[data-feedback]").forEach(b=>{
       b.setAttribute("aria-pressed",String(ratings.get(b.dataset.request)===b.dataset.feedback));
-      b.title=b.dataset.feedback==="issue"?"Send a note for instructor review":
-        "Help rank course sources for similar questions in this module";
+      b.title="Help rank course sources for similar questions in this module";
     });
   }
+  document.querySelectorAll("[data-report]").forEach(b=>b.onclick=()=>{
+    if (!current() || sending) return;
+    if (recording) return notify("Please stop recording first.");
+    state.reportReturn={conversation,request:b.dataset.report,draft:$("#question").value,file:$("#student-file").files[0]};
+    location.hash="/feedback/"+m.id+"/"+(preview?"preview":"t")+"/"+conversation+"/"+b.dataset.report;
+  });
   displayRatings();
   document.querySelectorAll("[data-feedback]").forEach(
     (b) =>
       (b.onclick = () =>
         run(async () => {
-          let issue = "";
-          if (b.dataset.feedback === "issue") {
-            const value = prompt(
-              "Describe the issue (do not include sensitive personal data).",
-            );
-            if (value === null) return;
-            issue = value;
-          }
           const result = await api("feedback", {
             module: m.id,
             conversation,
             request: b.dataset.request,
             rating: b.dataset.feedback,
-            issue,
           });
           if (!current()) return;
           const record=state.messages.find(r=>r.id===b.dataset.request);
-          if(record)record.feedback={rating:b.dataset.feedback,issue};
+          if(record)record.feedback={rating:b.dataset.feedback};
           displayRatings();
           notify(result?.applied
             ? "Rating saved. It will help rank sources for similar questions in this "+(preview?"preview.":"module.")
-            : b.dataset.feedback==="issue" ? "Issue saved for instructor review." : "Rating saved for instructor review.");
+            : "Rating saved for instructor review.");
         }, b)),
   );
   const titleForm = $("#conversation-title");
@@ -1149,7 +1149,20 @@ async function chat(m, preview = false, recent = null) {
     });
   if (state.pending) showRetry();
   else if (state.editing) $("#question").value = state.messages.find(r => r.id === state.editing)?.question || "";
-  if (state.messages.length || state.editing) {
+  if (state.reportReturn?.conversation===conversation) {
+    const {draft,request,file}=state.reportReturn;
+    state.reportReturn=null;
+    if (draft) $("#question").value=draft;
+    if (file) {
+      const transfer=new DataTransfer();
+      transfer.items.add(file);
+      $("#student-file").files=transfer.files;
+      $("#student-file").onchange();
+    }
+    const target=[...document.querySelectorAll("[data-report]")].find(b=>b.dataset.report===request);
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"center"});
+  } else if (state.messages.length || state.editing) {
     const target=state.editing ? box : $("#messages .answer:last-child");
     if(target)target.scrollIntoView({block:state.editing?"center":"start"});
   } else if (recent === null) {
@@ -1168,7 +1181,7 @@ function englishMarkup(r) {
   if (!translatedA && !translatedQ) return "";
   return '<details class="english"><summary>English translation</summary>' +
     (translatedQ ? '<p dir="auto">'+esc(r.questionEnglish)+'</p>' : "") +
-    (translatedA ? '<p dir="auto">'+esc(r.answerEnglish)+'</p>' : "") + '</details>';
+    (translatedA ? prose(r.answerEnglish) : "") + '</details>';
 }
 async function blobBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -1179,12 +1192,12 @@ async function blobBase64(blob) {
   });
 }
 function messageMarkup(r) {
-  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto"><p>${esc(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}</p>${r.example ? `<div class="example"><strong>Generated practice example</strong><p>${esc(r.example)}</p></div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${r.id}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${r.id}">Not helpful</button><button data-feedback="issue" data-request="${r.id}">⚑ Report an issue</button></div></article>`;
+  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto">${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${esc(r.id)}">Not helpful</button>${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}">${r.report ? "View report" : "Report an issue"}</button>`}</div></article>`;
 }
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records under the module retention policy. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records under the module retention policy. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));
@@ -1202,7 +1215,7 @@ function openStudent(m) {
 async function render() {
   if (!state.user) return login();
   const seq = ++renderSequence;
-  const [kind, moduleId, tab] = location.hash.replace(/^#\//, "").split("/");
+  const [kind, moduleId, tab, chatId, requestId] = location.hash.replace(/^#\//, "").split("/");
   const direct = /^\/ai-tutor\/([a-z0-9][a-z0-9_-]{0,63})\/?$/i.exec(location.pathname);
   if (direct && !location.hash) {
     const ending = direct[1].toLowerCase();
@@ -1238,6 +1251,29 @@ async function render() {
     if (kind === "t" && m.slug && m.published)
       history.replaceState(null, "", studentPath(m.slug));
     await chat(m, kind === "preview");
+  }
+  else if (kind === "feedback") {
+    $("#notice").textContent="";
+    const preview=tab==="preview";
+    const back="#/"+(preview?"preview":"t")+"/"+m.id;
+    const rows=await api("messages",{module:m.id,conversation:chatId,preview});
+    if (seq!==renderSequence) return;
+    const record=rows.find(r=>r.id===requestId);
+    if (!record) throw Error("This answer is unavailable.");
+    if(state.conversation!==chatId || state.chatModule!==m.id || state.preview!==preview){
+      state.pending=null;state.editing=null;
+      state.reportReturn={conversation:chatId,request:requestId};
+    }
+    Object.assign(state,{conversation:chatId,chatModule:m.id,preview,messages:rows});
+    const show=()=>reportPage({m,preview,record,email:state.user.email,back,shell,run,
+      submit:async data=>{
+        const report=await api("reportIssue",{module:m.id,conversation:chatId,request:requestId,...data});
+        if (seq!==renderSequence) return;
+        record.report=report;
+        show();
+        notify("Report submitted. Your reference is #"+report.reference+".");
+      }});
+    show();
   }
   else if (kind === "privacy") privacy(m, tab === "preview" && m.manage);
   else dashboard();
@@ -1287,6 +1323,7 @@ async function init() {
       $("#notice").textContent = "";
       $("#app").replaceChildren();
       state.user = null;
+      state.reportReturn = null;
       state.modules = [];
       state.connections = [];
       state.catalog = {};
