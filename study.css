@@ -202,13 +202,13 @@
   .chat-shell #module-navigation .history{margin-top:2px}
 }
 
-.chat-shell .history [data-select-chats] { width:auto; padding:5px 8px; color:var(--green); font-size:13px; font-weight:600; }
-.history [data-pick-chat], .history.selecting :is(.history-options,[data-select-chats],[data-new-topic-chat],#create-topic,.topic-grip) { display:none !important; }
-.chat-shell .history.selecting [data-pick-chat] {
+.chat-shell .history :is([data-select-chats],[data-select-topics]) { width:auto; padding:5px 8px; color:var(--green); font-size:13px; font-weight:600; }
+.history :is([data-pick-chat],[data-pick-topic]), .history.selecting :is(.history-options,[data-select-chats],[data-select-topics],[data-new-topic-chat],#create-topic), .history.selecting:not(.selecting-topics) .topic-grip, .history.selecting-topics .chat-row .chat-grip { display:none !important; }
+.chat-shell .history.selecting:not(.selecting-topics) [data-pick-chat], .chat-shell .history.selecting-topics [data-pick-topic] {
   display:block !important; flex:0 0 17px; width:17px; height:17px; min-height:0;
   padding:0; margin:0 3px; cursor:pointer; accent-color:var(--green);
 }
-.chat-shell .sidebar .history .chat-row.picked { background:var(--wash); box-shadow:inset 0 0 0 1px var(--green); }
+.chat-shell .sidebar .history .history-row.picked { background:var(--wash); box-shadow:inset 0 0 0 1px var(--green); }
 .chat-shell .history.selecting [data-conversation] { user-select:none; }
 .chat-shell .history.selecting .chat-row:not(.picked) [data-conversation] { cursor:pointer; }
 .chat-bulk:not([hidden]) { display:grid; gap:5px; background:var(--rail); padding:4px 0 8px; border-bottom:1px solid var(--line); }
@@ -220,5 +220,12 @@
 .conversation-drawer .chat-bulk { position:sticky; top:0; z-index:4; }
 @media (pointer:coarse) {
   .chat-shell .sidebar .chat-bulk :is(button,select) { min-height:40px; }
-  .chat-shell .history.selecting [data-pick-chat] { width:21px; height:21px; flex-basis:21px; }
+  .chat-shell .history.selecting:not(.selecting-topics) [data-pick-chat], .chat-shell .history.selecting-topics [data-pick-topic] { width:21px; height:21px; flex-basis:21px; }
 }
+
+.chat-shell .sidebar .history [data-recent] { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+.chat-shell .history.selecting-topics [data-toggle-topic] { user-select:none; }
+.chat-shell .history.selecting-topics [data-drop-topic]:not(.picked) [data-toggle-topic] { cursor:pointer; }
+.chat-shell .history.selecting-topics [data-toggle-topic] > span:first-child { padding:5px; cursor:pointer; }
+.chat-shell .history.selecting-topics .chat-row { opacity:.62; }
+.chat-shell .history.selecting-topics .chat-row [data-conversation] { cursor:default; }

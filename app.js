@@ -1145,6 +1145,7 @@ function historyMarkup() {
     const chats = byTopic.get(t.id), count = state.expanded.get(t.id) || 0;
     const nested = children.get(t.id) || [];
     return `<div class="topic"><div class="history-row" data-drop-topic="${esc(t.id)}">
+      <input type="checkbox" data-pick-topic="${esc(t.id)}" aria-label="Select topic ${esc(t.name)}">
       <span class="chat-grip topic-grip" aria-hidden="true">⠿</span>
       <button draggable="true" title="Drag to reorder or nest this topic" data-toggle-topic="${esc(t.id)}" aria-expanded="${!!count}"><span aria-hidden="true">${count ? "▾" : "▸"}</span> ${marks(t)}${esc(t.name)}</button>
       ${options(t.name)}
@@ -1152,9 +1153,9 @@ function historyMarkup() {
       ${count ? `<div class="topic-chats">${nested.map(branch).join("")}${chats.slice(0,count).map(row).join("") || (nested.length ? "" : "<small>No chats yet</small>")}
       ${chats.length > count ? `<button data-more-topic="${esc(t.id)}">Show more</button>` : ""}</div>` : ""}</div>`;
   }
-  return `<div class="history-row" data-topic-root><h3>Topics</h3><button data-select-chats aria-label="Select conversations">Select</button><span class="root-hint">Top level</span><button id="create-topic" title="Create topic" aria-label="Create topic" class="history-icon">＋</button></div>
+  return `<div class="history-row" data-topic-root><h3>Topics</h3><button data-select-topics aria-label="Select topics">Select</button><span class="root-hint">Top level</span><button id="create-topic" title="Create topic" aria-label="Create topic" class="history-icon">＋</button></div>
     ${(children.get(null) || []).map(branch).join("")}
-    <hr class="history-divider"><h3 data-recent>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
+    <hr class="history-divider"><h3 data-recent>Recent conversations<button data-select-chats aria-label="Select conversations">Select</button></h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
 }
 
 function showHistoryMenu(anchor, point, item, destinations, perform) {
@@ -1240,12 +1241,13 @@ function bindHistoryDrag(history, current, moveChat, moveTopic, groupFor) {
   function begin(button) {
     if (!current() || !button || source) return false;
     draggingTopic = !!button.dataset.toggleTopic;
-    if (draggingTopic && history.classList.contains("selecting")) return false;
+    const topicSelection = history.classList.contains("selecting-topics");
+    if (history.classList.contains("selecting") && draggingTopic !== topicSelection) return false;
     const item = draggingTopic ? state.topics.find(t => t.id === button.dataset.toggleTopic)
       : state.conversations.find(c => c.id === button.dataset.conversation);
     if (!item || (!draggingTopic && workingChats.has(item.id)) || item.moving) return false;
-    group = draggingTopic ? [] : groupFor(item);
-    if (!draggingTopic && !group.length) return false;
+    group = groupFor(item);
+    if (!group.length) return false;
     source = item;
     if (group.length > 1) history.querySelectorAll(".picked").forEach(row=>row.classList.add("drag-source"));
     button.closest(".history-row").classList.add("drag-source");
@@ -1268,8 +1270,9 @@ function bindHistoryDrag(history, current, moveChat, moveTopic, groupFor) {
           const fraction = (y - rect.top) / rect.height;
           zone = fraction < .29 ? "before" : fraction > .71 ? "after" : "inside";
           const destination = state.topics.find(t => t.id === row.dataset.dropTopic);
-          const branch = history.querySelector(".drag-source")?.closest(".topic");
-          if (!destination || branch?.contains(row) ||
+          if (history.classList.contains("selecting-topics")) zone = "inside";
+          const withinGroup = group.some(item=>history.querySelector('[data-drop-topic="'+CSS.escape(item.id)+'"]')?.closest(".topic")?.contains(row));
+          if (!destination || withinGroup ||
               (zone !== "inside" && !!destination.pinned !== !!source.pinned)) row = null;
         }
       } else if (node.closest(".chat-row")) {
@@ -1327,7 +1330,7 @@ function bindHistoryDrag(history, current, moveChat, moveTopic, groupFor) {
       ghost = document.createElement("span");
       ghost.className = "chat-ghost";
       ghost.style.left = "-1000px";
-      ghost.textContent = group.length+" conversations";
+      ghost.textContent = group.length+(draggingTopic ? " topics" : " conversations");
       history.append(ghost);
       e.dataTransfer.setDragImage(ghost,12,12);
     }
@@ -1362,7 +1365,7 @@ function bindHistoryDrag(history, current, moveChat, moveTopic, groupFor) {
     handle.setPointerCapture(pointer);
     ghost = document.createElement("span");
     ghost.className = "chat-ghost";
-    ghost.textContent = draggingTopic ? source.name : group.length > 1 ? group.length+" conversations" : source.title;
+    ghost.textContent = group.length > 1 ? group.length+(draggingTopic ? " topics" : " conversations") : draggingTopic ? source.name : source.title;
     (history.closest("dialog") || history).append(ghost);
     ghost.hidden = true;
   };
@@ -1397,22 +1400,35 @@ function bindHistory(m, preview, current) {
   history.before(bar);
   const destination = bar.querySelector("select");
   const deleteSelected = bar.querySelector("[data-delete-selected]");
-  const boxes = () => [...history.querySelectorAll("[data-pick-chat]")];
-  const visible = () => boxes().map(box=>box.dataset.pickChat);
+  const boxes = () => [...history.querySelectorAll(picking==="topics" ? "[data-pick-topic]" : "[data-pick-chat]")];
+  const boxId = box => box.dataset.pickTopic || box.dataset.pickChat;
+  const visible = () => boxes().map(boxId);
   function syncSelection() {
+    const topics = picking === "topics";
     bar.hidden = !picking;
-    history.classList.toggle("selecting",picking);
+    bar.setAttribute("aria-label",topics ? "Selected topics" : "Selected conversations");
+    history.classList.toggle("selecting",!!picking);
+    history.classList.toggle("selecting-topics",topics);
+    destination.setAttribute("aria-label",topics ? "Move selected topics" : "Move selected conversations");
+    destination.options[1].textContent = topics ? "Top level" : "Recent conversations";
+    const parents = new Map(state.topics.map(t=>[t.id,t.parent]));
+    for (const option of [...destination.options].slice(2)) {
+      option.disabled = false;
+      if (topics) for (let id=option.value.slice(6); id; id=parents.get(id)) {
+        if (chosen.has(id)) { option.disabled=true; break; }
+      }
+    }
     bar.querySelector("strong").textContent = chosen.size+" selected";
     destination.disabled = deleteSelected.disabled = busy || !chosen.size;
     bar.querySelector("[data-cancel]").disabled = busy;
-    for (const box of boxes()) {
-      box.checked = chosen.has(box.dataset.pickChat);
-      box.closest(".chat-row").classList.toggle("picked",box.checked);
+    for (const box of history.querySelectorAll("[data-pick-topic],[data-pick-chat]")) {
+      box.checked = !!picking && topics===!!box.dataset.pickTopic && chosen.has(boxId(box));
+      box.closest(".history-row").classList.toggle("picked",box.checked);
     }
   }
-  function selectChat(id,range) {
-    if (busy) return;
-    picking = true;
+  function selectItem(id,range,kind) {
+    if (busy || (picking && picking!==kind)) return;
+    picking = kind;
     const ids = visible(), a = ids.indexOf(pivot), b = ids.indexOf(id);
     if (b < 0) return;
     if (range && a >= 0) {
@@ -1449,11 +1465,55 @@ function bindHistory(m, preview, current) {
     if (busy || (chat && picking && !chosen.has(chat.id))) return [];
     if (!picking) return [chat];
     const ids = new Set([...visible().filter(id=>chosen.has(id)),...chosen]);
-    const byId = new Map(state.conversations.map(c=>[c.id,c]));
+    const byId = new Map((picking==="topics" ? state.topics : state.conversations).map(c=>[c.id,c]));
     return [...ids].map(id=>byId.get(id)).filter(Boolean);
+  }
+  async function applyTopicSelection(deleting,parent) {
+    const ids = groupFor().map(t=>t.id);
+    const label = ids.length+" topic"+(ids.length===1?"":"s");
+    if (deleting && !confirm("Delete "+label+"? Their chats will move to Recent conversations. Unselected subtopics directly under them will move to the top level. No chats will be deleted.")) return;
+    busy = true;
+    syncSelection();
+    try {
+      const result = await api(deleting ? "deleteTopics" : "moveTopics",
+        {...scope,topics:ids,...(deleting ? {} : {parent})});
+      if (!current()) return;
+      if (deleting) {
+        removeTopics(chosen);
+      } else {
+        for (const id of result.roots) byId(id).parent = result.parent;
+        const order = new Map(result.order.map((id,i)=>[id,i]));
+        state.topics.sort((a,b)=>(order.get(a.id) ?? -1) - (order.get(b.id) ?? -1));
+        expand(result.parent);
+      }
+      cancelSelection();
+      refreshTopicOptions();
+      paint();
+      if (!deleting) history.querySelector('[data-toggle-topic="'+CSS.escape(result.roots[0])+'"]')?.scrollIntoView({block:"nearest"});
+      notify(label + (deleting ? " deleted. All conversations kept." : " moved."));
+    } finally {
+      busy = false;
+      if (current()) syncSelection();
+    }
+  }
+  function removeTopics(ids) {
+    state.topics = state.topics.filter(t=>!ids.has(t.id));
+    for (const id of ids) state.expanded.delete(id);
+    for (const t of state.topics) if (ids.has(t.parent)) t.parent = null;
+    for (const c of state.conversations) if (ids.has(c.topic)) c.topic = null;
+    if (ids.has(state.topic)) {
+      state.topic = null;
+      $("#new-topic-label")?.remove();
+    }
+  }
+  function refreshTopicOptions() {
+    if (!select) return;
+    select.replaceChildren(new Option("No topic",""),...state.topics.map(t=>new Option(t.name,t.id)));
+    select.value = state.topic || "";
   }
   async function applySelection(deleting, topic=null, placement={}) {
     if (!current() || busy || !chosen.size) return;
+    if (picking==="topics") return applyTopicSelection(deleting,topic);
     if ([...chosen].some(id=>workingChats.has(id))) throw Error("Wait for the selected conversations to finish answering.");
     const ids = groupFor().map(c=>c.id);
     const label = ids.length+" conversation"+(ids.length===1?"":"s");
@@ -1521,18 +1581,21 @@ function bindHistory(m, preview, current) {
 
   history.onclick = event => {
     if (busy) { event.preventDefault(); return; }
-    const box = event.target.closest("[data-pick-chat]");
-    if (box) return selectChat(box.dataset.pickChat,event.shiftKey);
+    const box = event.target.closest("[data-pick-chat],[data-pick-topic]");
+    if (box) return selectItem(boxId(box),event.shiftKey,box.dataset.pickTopic ? "topics" : "chats");
     const b = event.target.closest("button");
     if (!b || !current()) return;
     const {toggleTopic, moreTopic, newTopicChat, conversation} = b.dataset;
-    if (b.hasAttribute("data-select-chats")) {
-      picking = true;
+    if (b.matches("[data-select-chats],[data-select-topics]")) {
+      picking = b.hasAttribute("data-select-topics") ? "topics" : "chats";
       syncSelection();
       return;
     }
     if (conversation && (picking || event.ctrlKey || event.metaKey || event.shiftKey))
-      return selectChat(conversation,event.shiftKey);
+      return selectItem(conversation,event.shiftKey,"chats");
+    if (toggleTopic && ((picking==="topics" && !event.target.closest("[aria-hidden=true]")) ||
+        (!picking && (event.ctrlKey || event.metaKey || event.shiftKey))))
+      return selectItem(toggleTopic,event.shiftKey,"topics");
     if (picking && !toggleTopic && !moreTopic) return;
     run(async () => {
       if (b.matches(".history-options")) return openMenu(b.closest(".history-row"));
@@ -1573,7 +1636,7 @@ function bindHistory(m, preview, current) {
     if (!picking) return moveChat(chat,topic,placement);
     await applySelection(false,topic,placement);
     return true;
-  },moveTopic,groupFor);
+  },(item,target,position)=>picking==="topics" ? applySelection(false,target) : moveTopic(item,target,position),groupFor);
   async function moveTopic(item,target,position) {
     if (state.topics.some(t => t.moving)) throw Error("Wait for the previous topic move to finish.");
     item.moving = true;
@@ -1663,14 +1726,7 @@ function bindHistory(m, preview, current) {
         if (!confirm('Delete “'+item.name+'”? Its chats will move to Recent conversations and its subtopics will move to the top level.')) return;
         await update(item,"delete",true);
         if (!current()) return;
-        state.topics = state.topics.filter(t=>t!==item);
-        state.expanded.delete(item.id);
-        for (const t of state.topics) if (t.parent === item.id) t.parent = null;
-        for (const c of state.conversations) if (c.topic === item.id) c.topic = null;
-        if (state.topic === item.id) {
-          state.topic = null;
-          $("#new-topic-label")?.remove();
-        }
+        removeTopics(new Set([item.id]));
       } else if (key === "rename") {
         const name = prompt(isTopic ? "Rename topic" : "Rename conversation",item.name || item.title)?.trim();
         if (!name) return;
@@ -1695,10 +1751,7 @@ function bindHistory(m, preview, current) {
       } else if (key === "pin") await update(item,"pinned",!item.pinned);
       else if (key === "read") await update(item,"unread",!item.unread);
       if (!current()) return;
-      if (isTopic && select) {
-        select.replaceChildren(new Option("No topic",""),...state.topics.map(t=>new Option(t.name,t.id)));
-        select.value = state.topic || "";
-      }
+      if (isTopic) refreshTopicOptions();
       paint();
     });
   }
