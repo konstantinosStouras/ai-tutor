@@ -936,26 +936,124 @@ async function askTutor(data, onText) {
 
 let chatGeneration = 0;
 let preparedChat;
+const pinnedFirst = (a,b) => Number(!!b.pinned) - Number(!!a.pinned);
+const menuIcons = {
+  pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4zM12 15v7",
+  rename:"m4 16 13-13 4 4-13 13-5 1zM14 6l4 4",
+  read:"M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  move:"M3 19V5h7l2 3h9v4M10 17h11m-4-4 4 4-4 4",
+  delete:"M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
+};
+const menuIcon = key => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${menuIcons[key]}"/></svg>`;
+const workingChats = new Map();
 function historyMarkup() {
-  const row = c => `<div class="history-row">
-    <button data-conversation="${esc(c.id)}" class="${c.id === state.conversation ? "active" : ""}">◯ ${esc(c.title)}</button>
-    <button class="history-icon" data-remove-chat="${esc(c.id)}" aria-label="Delete chat: ${esc(c.title)}" title="Delete chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
-  </div>`;
+  const marks = item => (item.pinned ? '<span class="pin-mark" title="Pinned">'+menuIcon("pin")+'</span>' : "") +
+    (item.unread ? '<span class="unread-dot" role="img" aria-label="Unread"></span>' : "");
+  const options = label => `<button class="history-icon history-options" title="More options" aria-haspopup="menu" aria-label="Options for ${esc(label)}">•••</button>`;
+  const row = c => {
+    const action = c.pinned ? "Unpin chat" : "Pin chat";
+    const working = workingChats.has(c.id);
+    return `<div class="history-row chat-row">
+      <button data-conversation="${esc(c.id)}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks({...c,pinned:false})}${esc(c.title)}</button>
+      ${working ? '<span role="status" aria-label="Working" title="Working" class="chat-working"></span>' : ""}
+      ${c.temporary ? "" : `<button class="history-icon" data-pin-chat="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${action}" aria-label="${action}: ${esc(c.title)}"><span class="${c.pinned ? "pin-mark" : ""}">${menuIcon("pin")}</span></button>
+      <button class="history-icon" data-remove-chat="${esc(c.id)}" title="Delete chat" aria-label="Delete chat: ${esc(c.title)}" ${working ? "disabled" : ""}>${menuIcon("delete")}</button>
+      ${options(c.title)}`}
+    </div>`;
+  };
   const byTopic = new Map(state.topics.map(t => [t.id, []]));
-  const other = [];
-  for (const c of state.conversations) (byTopic.get(c.topic) || other).push(c);
+  const other = [], children = new Map();
+  const rows = [...state.conversations];
+  for (const c of workingChats.values()) {
+    if (c.module === state.chatModule && c.preview === state.preview && c.uid === state.user.uid &&
+        !rows.some(item => item.id === c.id)) rows.unshift(c);
+  }
+  for (const c of rows.sort(pinnedFirst)) (byTopic.get(c.topic) || other).push(c);
+  for (const t of [...state.topics].sort(pinnedFirst)) {
+    const parent = t.parent || null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(t);
+  }
+  function branch(t) {
+    const chats = byTopic.get(t.id), count = state.expanded.get(t.id) || 0;
+    const nested = children.get(t.id) || [];
+    return `<div class="topic"><div class="history-row">
+      <button data-toggle-topic="${esc(t.id)}" aria-expanded="${!!count}"><span aria-hidden="true">${count ? "▾" : "▸"}</span> ${marks(t)}${esc(t.name)}</button>
+      ${options(t.name)}
+      <button class="history-icon" data-new-topic-chat="${esc(t.id)}" aria-label="New chat in ${esc(t.name)}" title="New chat in this topic">＋</button></div>
+      ${count ? `<div class="topic-chats">${nested.map(branch).join("")}${chats.slice(0,count).map(row).join("") || (nested.length ? "" : "<small>No chats yet</small>")}
+      ${chats.length > count ? `<button data-more-topic="${esc(t.id)}">Show more</button>` : ""}</div>` : ""}</div>`;
+  }
   return `<div class="history-row"><h3>Topics</h3><button id="create-topic" title="Create topic" aria-label="Create topic" class="history-icon">＋</button></div>
-    ${state.topics.map(t => {
-      const chats = byTopic.get(t.id), count = state.expanded.get(t.id) || 0;
-      return `<div class="topic"><div class="history-row">
-        <button data-toggle-topic="${esc(t.id)}" aria-expanded="${!!count}"><span aria-hidden="true">${count ? "▾" : "▸"}</span> ${esc(t.name)}</button>
-        <button class="history-icon" data-new-topic-chat="${esc(t.id)}" aria-label="New chat in ${esc(t.name)}" title="New chat in this topic">＋</button></div>
-        ${count ? `<div class="topic-chats">${chats.slice(0,count).map(row).join("") || "<small>No chats yet</small>"}
-          ${chats.length > count ? `<button data-more-topic="${esc(t.id)}">Show more</button>` : ""}</div>` : ""}</div>`;
-    }).join("")}
-    <h3>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
+    ${(children.get(null) || []).map(branch).join("")}
+    <hr class="history-divider"><h3>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
 }
 
+function showHistoryMenu(anchor, point, item, destinations, perform) {
+  const menu = document.createElement("div");
+  menu.className = "chat-menu";
+  menu.popover = "auto";
+  menu.setAttribute("role","menu");
+  menu.setAttribute("aria-label",item.name || item.title);
+  const position = () => {
+    const rect = anchor.getBoundingClientRect();
+    const x = point?.clientX || rect.left, y = point?.clientY || rect.bottom;
+    menu.style.left = Math.max(6, Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
+    menu.style.top = Math.max(6, Math.min(y,innerHeight-menu.offsetHeight-6))+"px";
+    menu.querySelector("button")?.focus({preventScroll:true});
+  };
+  function option(label,key,value,icon=key) {
+    const button = document.createElement("button");
+    button.setAttribute("role","menuitem");
+    button.setAttribute("aria-label",label);
+    button.dataset.command = key;
+    button.innerHTML = menuIcon(icon) + "<span>"+esc(label)+"</span>";
+    button.onclick = () => {
+      if (key === "move") {
+        menu.replaceChildren();
+        option("‹ Back","back",null,"move");
+        for (const t of destinations) option(t.name,"destination",t.id,"move");
+        position();
+      } else if (key === "back") main();
+      else {
+        menu.hidePopover();
+        run(() => perform(key,value));
+      }
+    };
+    menu.append(button);
+  }
+  function main() {
+    menu.replaceChildren();
+    option(item.pinned ? "Unpin" : "Pin","pin");
+    option("Rename","rename");
+    menu.append(document.createElement("hr"));
+    option(item.unread ? "Mark as read" : "Mark as unread","read");
+    option("Move to topic","move");
+    menu.append(document.createElement("hr"));
+    option("Delete","delete");
+    position();
+  }
+  menu.onkeydown = event => {
+    const buttons = [...menu.querySelectorAll("button")];
+    const index = buttons.indexOf(document.activeElement);
+    if (event.key === "Tab") return menu.hidePopover();
+    if (event.key === "Escape") { menu.hidePopover(); anchor.focus(); return; }
+    if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length-1 :
+      (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length].focus();
+  };
+  anchor.classList.add("menu-target");
+  menu.onbeforetoggle = e => {
+    if (e.newState === "closed") {
+      anchor.classList.remove("menu-target");
+      queueMicrotask(() => menu.remove());
+    }
+  };
+  $("#app").append(menu);
+  menu.showPopover();
+  main();
+}
 function bindHistory(m, preview, current) {
   let historySelection = 0;
   const history = $(".history");
@@ -968,7 +1066,7 @@ function bindHistory(m, preview, current) {
   $("#new-conversation").onclick = () => run(() => start(null));
   async function remove(id) {
     const c = state.conversations.find(item => item.id === id);
-    if (!c || !confirm('Delete “' + c.title + '” from your history? Instructor review records remain until expiry or erasure.')) return;
+    if (workingChats.has(id) || !c || !confirm('Delete “' + c.title + '” from your history? Instructor review records remain until expiry or erasure.')) return;
     await api("deleteConversation", {module:m.id, conversation:id});
     if (!current()) return;
     state.conversations = state.conversations.filter(item => item.id !== id);
@@ -979,18 +1077,23 @@ function bindHistory(m, preview, current) {
   history.onclick = event => {
     const b = event.target.closest("button");
     if (!b || !current()) return;
-    const {toggleTopic, moreTopic, newTopicChat, removeChat, conversation} = b.dataset;
+    const {toggleTopic, moreTopic, newTopicChat, conversation} = b.dataset;
     run(async () => {
-      if (b.id === "create-topic") {
-        const name = prompt("Name your topic (up to 60 characters)")?.trim();
-        if (!name) return;
-        const topic = await api("createTopic", {module:m.id, preview, name});
+      if (b.dataset.removeChat) return remove(b.dataset.removeChat);
+      if (b.dataset.pinChat) {
+        const item = state.conversations.find(c=>c.id === b.dataset.pinChat);
+        await update(item,"pinned",!item.pinned);
         if (!current()) return;
-        state.topics.unshift(topic);
-        const select = $("#move-topic");
-        if (select) select.add(new Option(topic.name, topic.id));
         paint();
-      } else if (toggleTopic) {
+        history.querySelector(`[data-pin-chat="${CSS.escape(item.id)}"]`)?.focus();
+        return;
+      }
+      if (b.matches(".history-options")) return openMenu(b.closest(".history-row"));
+      if (b.id === "create-topic") return createTopic();
+      if (toggleTopic) {
+        const topic = byId(toggleTopic);
+        if (topic.unread && !state.expanded.has(toggleTopic)) await update(topic,"unread",false);
+        if (!current()) return;
         if (state.expanded.has(toggleTopic)) state.expanded.delete(toggleTopic);
         else state.expanded.set(toggleTopic, 5);
         paint();
@@ -998,9 +1101,11 @@ function bindHistory(m, preview, current) {
         state.expanded.set(moreTopic, state.expanded.get(moreTopic) + 5);
         paint();
       } else if (newTopicChat) await start(newTopicChat);
-      else if (removeChat) await remove(removeChat);
+
       else if (conversation) {
         const selection = ++historySelection;
+        const selected = state.conversations.find(c=>c.id === conversation);
+        if (selected.unread) await update(selected,"unread",false);
         const messages = await api("messages", {module:m.id, conversation, preview});
         if (!current() || selection !== historySelection) return;
         Object.assign(state, { conversation, pending:null, editing:null, messages });
@@ -1009,21 +1114,115 @@ function bindHistory(m, preview, current) {
     }, b);
   };
   const select = $("#move-topic");
-  if (select) select.onchange = () => run(async () => {
-    const topic = select.value || null;
-    try {
-      await api("moveConversation", { module:m.id, preview, conversation:state.conversation, topic });
-      if (!current()) return;
+  const byId = id => state.topics.find(t => t.id === id);
+  const scope = {module:m.id,preview};
+  function expand(id) {
+    while (id) {
+      if (!state.expanded.has(id)) state.expanded.set(id,5);
+      id = byId(id)?.parent;
+    }
+  }
+  async function moveChat(c,topic) {
+    await api("moveConversation",{...scope,conversation:c.id,topic});
+    if (!current()) return;
+    c.topic = topic;
+    if (c.id === state.conversation) {
       state.topic = topic;
-      state.conversations.find(c => c.id === state.conversation).topic = topic;
-      if (topic) {
-        const grouped = state.conversations.filter(c => c.topic === topic);
-        const index = grouped.findIndex(c => c.id === state.conversation);
-        state.expanded.set(topic, Math.max(state.expanded.get(topic) || 5, Math.ceil((index + 1) / 5) * 5));
+      if (select) select.value = topic || "";
+    }
+    if (topic) {
+      expand(topic);
+      const index = state.conversations.filter(x => x.topic === topic).sort(pinnedFirst).indexOf(c);
+      state.expanded.set(topic,Math.max(state.expanded.get(topic),Math.ceil((index+1)/5)*5));
+    }
+    paint();
+  }
+  if (select) select.onchange = () => run(async () => {
+    try { await moveChat(state.conversations.find(c => c.id === state.conversation), select.value || null); }
+    finally { select.value = state.topic || ""; }
+  }, select);
+  async function update(item,field,value) {
+    const kind = item.name !== undefined ? "topic" : "chat";
+    await api("updateHistoryItem",{...scope,kind,item:item.id,field,value});
+    if (current() && field !== "delete") item[field] = value;
+  }
+  async function createTopic() {
+    const name = prompt("Name your topic (up to 60 characters)")?.trim();
+    if (!name) return;
+    const topic = await api("createTopic",{...scope,name});
+    if (!current()) return;
+    state.topics.unshift(topic);
+    if (select) select.add(new Option(topic.name,topic.id));
+    paint();
+    return topic;
+  }
+  function openMenu(row,point) {
+    const anchor = row.querySelector("[data-toggle-topic],[data-conversation]");
+    if (!anchor || !current()) return;
+    const isTopic = !!anchor.dataset.toggleTopic;
+    const item = isTopic ? byId(anchor.dataset.toggleTopic) : state.conversations.find(c=>c.id === anchor.dataset.conversation);
+    if (!item) return;
+    const parent = isTopic ? item.parent : item.topic;
+    const destinations = state.topics.filter(t => {
+      if (t.id === parent) return false;
+      if (isTopic) for (let p = t; p; p = byId(p.parent)) if (p === item) return false;
+      return true;
+    });
+    if (parent) destinations.unshift({id:null,name:isTopic ? "Top level" : "No topic"});
+    destinations.push({id:"",name:"＋ New topic"});
+    showHistoryMenu(anchor,point,item,destinations,async (key,value) => {
+      if (!current()) return;
+      if (key === "delete") {
+        if (!isTopic) return remove(item.id);
+        if (!confirm('Delete “'+item.name+'”? Its chats will move to Recent conversations and its subtopics will move to the top level.')) return;
+        await update(item,"delete",true);
+        if (!current()) return;
+        state.topics = state.topics.filter(t=>t!==item);
+        state.expanded.delete(item.id);
+        for (const t of state.topics) if (t.parent === item.id) t.parent = null;
+        for (const c of state.conversations) if (c.topic === item.id) c.topic = null;
+        if (state.topic === item.id) {
+          state.topic = null;
+          $("#new-topic-label")?.remove();
+        }
+      } else if (key === "rename") {
+        const name = prompt(isTopic ? "Rename topic" : "Rename conversation",item.name || item.title)?.trim();
+        if (!name) return;
+        if (isTopic) {
+          await update(item,"name",name);
+          if (current() && state.topic === item.id && $("#new-topic-label strong")) $("#new-topic-label strong").textContent = name;
+        } else {
+          await api("renameConversation",{...scope,conversation:item.id,title:name});
+          if (!current()) return;
+          item.title = name;
+          if (item.id === state.conversation && $("#conversation-title")) $("#conversation-title").elements.title.value = name;
+        }
+      } else if (key === "destination") {
+        if (value === "") {
+          const created = await createTopic();
+          if (!created) return;
+          value = created.id;
+        }
+        if (!isTopic) return moveChat(item,value);
+        await update(item,"parent",value);
+        if (current()) expand(value);
+      } else if (key === "pin") await update(item,"pinned",!item.pinned);
+      else if (key === "read") await update(item,"unread",!item.unread);
+      if (!current()) return;
+      if (isTopic && select) {
+        select.replaceChildren(new Option("No topic",""),...state.topics.map(t=>new Option(t.name,t.id)));
+        select.value = state.topic || "";
       }
       paint();
-    } finally { select.value = state.topic || ""; }
-  }, select);
+    });
+  }
+  history.oncontextmenu = event => {
+    const row = event.target.closest(".history-row");
+    if (!row?.querySelector("[data-toggle-topic],[data-conversation]")) return;
+    event.preventDefault();
+    openMenu(row,event);
+  };
+
 }
 
 async function chat(m, preview = false, recent = null) {
@@ -1072,7 +1271,7 @@ async function chat(m, preview = false, recent = null) {
   if (currentConversation) state.topic = currentConversation.topic || null;
   const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
     m,
     true,
   );
@@ -1242,7 +1441,13 @@ async function chat(m, preview = false, recent = null) {
           if (follow && overflow > 0) window.scrollBy(0, overflow);
         });
       }
+      workingChats.set(conversation, {id:conversation, module:m.id, uid:state.user.uid, preview,
+        topic:state.topic, title:question.slice(0,90), temporary:true});
+      const refreshHistory = () => {
+        if (route === renderSequence && $(".history")) $(".history").innerHTML = historyMarkup();
+      };
       try {
+        refreshHistory();
         if (!state.pending && file) {
           attachments = [{ filename: file.name, data: await blobBase64(file) }];
           if (!current()) return;
@@ -1299,6 +1504,8 @@ async function chat(m, preview = false, recent = null) {
           `${error.message} Your question remains in the box. Submitting it again uses the same request ID.`,
         );
       } finally {
+        workingChats.delete(conversation);
+        refreshHistory();
         cancelAnimationFrame(frame);
         sendButton.disabled = false;
         pendingQuestion.remove();
