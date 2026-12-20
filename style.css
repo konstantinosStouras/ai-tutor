@@ -342,12 +342,6 @@ textarea:focus-visible {
 .conversation-title button {
   margin: 0;
 }
-.question-actions {
-  margin-top: 12px;
-}
-.question-actions button {
-  font-size: 13px;
-}
 form > button {
   margin-top: 8px;
 }
@@ -472,6 +466,9 @@ html:has(#source[open]) {overflow:hidden}
   }
 }
 .question {
+  position: relative;
+  --action-size: 32px;
+  margin-bottom: calc(var(--action-size) - 12px);
   align-self: flex-end;
   background: #dfe4d6;
   border-radius: 12px 12px 0 12px;
@@ -479,6 +476,44 @@ html:has(#source[open]) {overflow:hidden}
   max-width: 90%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.question-actions {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding-top: 4px;
+}
+.question-actions button {
+  display: grid;
+  place-items: center;
+  width: var(--action-size);
+  height: var(--action-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #647168;
+}
+.question-actions button:is(:hover, :focus-visible) {
+  color: var(--green);
+  background: #103c2a10;
+}
+.question-actions [data-delete-request]:is(:hover, :focus-visible) {
+  color: #a32c26;
+  background: #b4232810;
+}
+@media (hover:hover) and (pointer:fine) {
+  .question:not(:hover):not(:has(:focus-visible)) .question-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .question:hover .question-actions { transition: opacity 110ms ease-out; }
+  }
+}
+@media (max-width:1050px), (pointer:coarse) {
+  .question { --action-size: 44px; }
 }
 .answer {
   background: #fffdf9;

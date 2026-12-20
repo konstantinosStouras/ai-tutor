@@ -1903,7 +1903,11 @@ async function blobBase64(blob) {
   });
 }
 function questionMarkup(r) {
-  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>`;
+  const files = (r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("");
+  return `<div class="question" dir="auto">${esc(r.question)}${files}<div class="question-actions" dir="ltr">
+    <button type="button" data-edit-request="${esc(r.id)}" aria-label="Edit question" title="Edit question">${menuIcon("rename")}</button>
+    <button type="button" data-delete-request="${esc(r.id)}" aria-label="Delete exchange" title="Delete exchange">${menuIcon("delete")}</button>
+  </div></div>`;
 }
 function messageMarkup(r) {
   return `${questionMarkup(r)}${englishMarkup(r)}<article class="answer" dir="auto">${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${esc(r.id)}">Not helpful</button>${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}">${r.report ? "View report" : "Report an issue"}</button>`}</div></article>`;
