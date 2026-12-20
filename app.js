@@ -540,7 +540,12 @@ const tabs = [
   ["feedback", "Feedback"],
   ["privacy", "Privacy & retention"],
 ];
-async function admin(m, tab = "overview") {
+const reviewGroups = [
+  ["students", "Students", "Student questions & conversations"],
+  ["instructor", "View as Student", "Instructor questions in View as Student"],
+  ["draft", "Draft previews", "Instructor draft previews"],
+];
+async function admin(m, tab = "overview", reviewGroup) {
   if (!m.manage) throw Error("You cannot manage this module.");
   const c = m.draft;
   const sequence = renderSequence;
@@ -601,7 +606,18 @@ async function admin(m, tab = "overview") {
   }
   if (tab === "conversations") {
     const cs = await api("conversations", { module: m.id, review: true });
-    content = `<div class="topline"><div><h2>Student questions & conversations</h2><p>Review questions to identify gaps and improve this tutor. Published instructions change only when you approve and publish a new draft.</p></div><button data-action="export">Export CSV</button></div><label>Filter conversations<input id="filter" placeholder="Search question or student ID"></label><div id="review-list">${cs.map((c) => `<article class="card review-row" style="margin:12px 0"><strong>${esc(c.title)}</strong><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}${c.preview ? " · instructor preview" : ""}</small></p><button data-action="review" data-conversation="${c.id}">Inspect questions & evidence</button> <button class="delete-tutor" data-action="deleteReview" data-conversation="${c.id}">Delete conversation</button><div id="review-${c.id}"></div></article>`).join("") || '<div class="empty">Questions will appear after students use this module.</div>'}</div>`;
+    const [group, label, heading] = reviewGroups.find(([key]) => key === reviewGroup) || reviewGroups[0];
+    const rows = cs.filter(c => c.reviewGroup === group);
+    content = `<nav class="tabs" aria-label="Conversation groups">${reviewGroups.map(([key,name]) =>
+      `<a href="#/admin/${m.id}/conversations/${key}" ${key === group ? 'class="active" aria-current="page"' : ""}>${name} (${cs.filter(c => c.reviewGroup === key).length})</a>`
+    ).join("")}</nav>
+    <div class="topline"><h2>${heading}</h2>${rows.length ? `<button data-action="export" data-group="${group}">Export CSV</button>` : ""}</div>
+    ${rows.length ? `<label>Filter conversations<input id="filter" placeholder="Search title or user ID"></label>
+    <div id="review-list">${rows.map(c => `<article class="card review-row" style="margin:12px 0">
+      <strong>${esc(c.title)}</strong><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}</small></p>
+      <button data-action="review" data-group="${group}" data-conversation="${c.id}">Inspect questions & evidence</button>
+      <button class="delete-tutor" data-action="deleteReview" data-conversation="${c.id}">Delete conversation</button>
+      <div id="review-${c.id}"></div></article>`).join("")}</div>` : `<div class="empty">No conversations in ${label} yet.</div>`}`;
   }
   if (tab === "analytics") {
     const a = await api("analytics", { module: m.id });
@@ -952,8 +968,8 @@ const actions = {
     notify("Student conversation records permanently deleted.");
     await render();
   },
-  async export() {
-    await downloadExport(currentModule().id, true);
+  async export(b) {
+    await downloadExport(currentModule().id, true, b.dataset.group);
   },
   async deleteReview(b) {
     const title = b.closest("article").querySelector("strong").textContent;
@@ -971,7 +987,7 @@ const actions = {
     $(`#review-${conversation}`).innerHTML = rs
       .map(
         (r) =>
-          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the student’s chat; retained for instructor review.</p>" : ""}<h3>Student question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3>${prose(r.answer || r.error?.message || "Pending")}${sourceChips(r, conversation)}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
+          `<div class="record"><small>${new Date(r.at).toLocaleString("en-GB")} · ${esc(r.status)} · ${esc(r.model)} · configuration ${esc(r.configVersion)} · index ${esc(r.materialVersion)}</small>${r.studentRemoved ? "<p class=muted>Removed or superseded in the original chat; retained for instructor review.</p>" : ""}<h3>${b.dataset.group === "students" ? "Student" : "Instructor"} question</h3><p>${esc(r.question)}</p>${englishMarkup(r)}<h3>Tutor response</h3>${prose(r.answer || r.error?.message || "Pending")}${sourceChips(r, conversation)}<p><small>${esc(r.feedback?.rating || "No feedback")} ${esc(r.feedback?.issue || "")}</small></p></div>`,
       )
       .join("");
     document
@@ -992,14 +1008,14 @@ const actions = {
       );
   },
 };
-async function downloadExport(module, review = false) {
-  const r = await api("export", { module, review });
+async function downloadExport(module, review = false, reviewGroup) {
+  const r = await api("export", { module, review, ...(reviewGroup ? {reviewGroup} : {}) });
   const url = URL.createObjectURL(
     new Blob(["\uFEFF" + r.csv], { type: "text/csv;charset=utf-8" }),
   );
   const a = document.createElement("a");
   a.href = url;
-  a.download = `module-${module}-questions.csv`;
+  a.download = `module-${module}${reviewGroup ? "-" + reviewGroup : ""}-questions.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -2468,7 +2484,7 @@ async function render() {
       "This module is unavailable to your account. Ask your instructor to enroll you.",
     );
   if (seq !== renderSequence) return;
-  if (kind === "admin") await admin(m, tab);
+  if (kind === "admin") await admin(m, tab, chatId);
   else if (kind === "t" || kind === "preview") {
     if (kind === "t" && m.slug && m.published)
       history.replaceState(null, "", studentPath(m.slug));
