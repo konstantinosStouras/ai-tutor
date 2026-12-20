@@ -78,7 +78,34 @@ function bindConversationSidebar() {
   const shell = $(".chat-shell");
   const grip = $("#conversation-divider");
   const restore = $("#restore-history");
-  const desktop = matchMedia("(min-width: 701px)");
+  const desktop = matchMedia("(min-width: 1051px)");
+  const panel = $("#module-navigation");
+  const close = $("#collapse-history");
+  const drawer = document.createElement("dialog");
+  drawer.className = "conversation-drawer";
+  drawer.setAttribute("aria-label", "Conversations and modules");
+  shell.append(drawer);
+  drawer.onclick = event => {
+    if (event.target === drawer) drawer.close();
+  };
+  function placePanel() {
+    if (desktop.matches) {
+      drawer.close();
+      shell.prepend(panel);
+      restore.textContent = "Show conversations";
+      restore.removeAttribute("aria-haspopup");
+      close.textContent = "‹";
+      close.title = "Collapse conversations";
+      apply(conversationWidth);
+    } else {
+      drawer.append(panel);
+      restore.textContent = "☰  Conversations";
+      restore.setAttribute("aria-haspopup", "dialog");
+      close.textContent = "×";
+      close.title = "Close conversations";
+    }
+    close.setAttribute("aria-label", close.title);
+  }
   const limit = () => Math.min(360, Math.floor(shell.clientWidth / 3));
   function apply(width) {
     conversationWidth = Math.max(0, Math.min(width, limit()));
@@ -93,10 +120,11 @@ function bindConversationSidebar() {
     restore.focus();
   }
   restore.onclick = () => {
+    if (!desktop.matches) return drawer.showModal();
     apply(expandedWidth);
     grip.focus();
   };
-  $("#collapse-history").onclick = collapse;
+  close.onclick = () => desktop.matches ? collapse() : drawer.close();
   grip.onpointerdown = event => {
     if (event.button !== 0 || !event.isPrimary) return;
     if (conversationWidth) expandedWidth = conversationWidth;
@@ -122,7 +150,8 @@ function bindConversationSidebar() {
     if (!shell.isConnected) return;
     if (desktop.matches) apply(conversationWidth);
   };
-  sync();
+  placePanel();
+  desktop.addEventListener("change", placePanel, {signal: sidebarEvents.signal});
   window.addEventListener("resize", sync, {signal: sidebarEvents.signal});
 }
 let sidebarEvents = new AbortController();
@@ -1037,7 +1066,7 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
     const buttons = [...menu.querySelectorAll("button")];
     const index = buttons.indexOf(document.activeElement);
     if (event.key === "Tab") return menu.hidePopover();
-    if (event.key === "Escape") { menu.hidePopover(); anchor.focus(); return; }
+    if (event.key === "Escape") { event.preventDefault(); menu.hidePopover(); anchor.focus(); return; }
     if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
     event.preventDefault();
     buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length-1 :
@@ -1050,7 +1079,7 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
       queueMicrotask(() => menu.remove());
     }
   };
-  $("#app").append(menu);
+  (anchor.closest("dialog") || $("#app")).append(menu);
   menu.showPopover();
   main();
 }

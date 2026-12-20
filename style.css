@@ -684,7 +684,7 @@ pre {
 }
 @media (max-width: 1050px) {
   .chat-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sources {
     border-left: 0;
@@ -692,7 +692,7 @@ pre {
     padding: 15px 0;
   }
   .shell {
-    grid-template-columns: 215px 1fr;
+    grid-template-columns: 215px minmax(0, 1fr);
   }
 }
 @media (max-width: 700px) {
@@ -763,7 +763,7 @@ pre {
 .chat-layout:not(:has(.sources)) {
   grid-template-columns: minmax(0, 1fr);
 }
-@media (min-width: 701px) {
+@media (min-width: 1051px) {
   .chat-shell {
     position: relative;
     grid-template-columns: var(--history-width, 245px) minmax(0, 1fr);
@@ -1117,3 +1117,76 @@ button.delete-tutor:enabled:hover, .delete-dialog button.delete-tutor:enabled { 
 .shot-dialog div {overflow:auto;max-height:76vh}
 .shot-dialog img {max-width:none}
 .shot-dialog button {display:block;margin:0 0 8px auto}
+
+/* Keep the same navigation controls and chat draft when rotating a tablet. */
+html:has(.conversation-drawer[open]) { overflow:hidden; }
+@media (max-width:1050px) {
+  .chat-shell { grid-template-columns:minmax(0,1fr); }
+  .chat-shell .main { padding:8px clamp(12px,4vw,36px) 20px; overflow-wrap:anywhere; }
+  .conversation-drawer {
+    margin:0;
+    width:min(360px,94vw);
+    max-width:none;
+    height:100dvh;
+    max-height:100dvh;
+    border:0;
+    border-radius:0;
+    padding:0;
+    background:#103626;
+    overscroll-behavior:contain;
+  }
+  .conversation-drawer .sidebar {
+    position:relative;
+    min-height:100%;
+    padding:12px 14px max(16px,env(safe-area-inset-bottom));
+    gap:10px;
+    overflow-wrap:anywhere;
+  }
+  .conversation-drawer .brand { padding:6px 48px 0 0; font-size:21px; }
+  .conversation-drawer .history { max-height:none; overflow:visible; gap:4px; }
+  .conversation-drawer .history h3 { margin-block:6px; font-size:15px; color:#e4d7b6; }
+  .conversation-drawer .history button { padding:6px; font-size:14px; }
+  .conversation-drawer .history-icon { width:44px; }
+  .conversation-drawer .account { margin-top:auto; }
+  .conversation-drawer nav a { display:inline-flex; align-items:center; min-height:44px; }
+  #collapse-history {
+    display:block;
+    position:absolute;
+    top:10px;
+    right:10px;
+    width:44px;
+    padding:0;
+    background:transparent;
+    color:white;
+    font-size:24px;
+  }
+  #restore-history {
+    display:block;
+    margin-bottom:12px;
+    background:var(--green);
+    color:white;
+    font-weight:600;
+    font-size:14px;
+  }
+  .chat-shell .topline { gap:6px; margin-bottom:6px; }
+  .chat-shell .topline p { margin:4px 0; }
+  .chat-shell .starters { gap:6px; margin-bottom:10px; }
+  .chat-shell .starters button { flex:1 1 0; min-width:0; padding:6px 4px; }
+  .chat-shell .empty { padding:14px; }
+  .chat-shell .close-sources { width:44px; }
+  .chat-shell .empty h2 { margin:8px 0; }
+  .chat-shell .empty button { max-width:100%; margin:4px 0; }
+  .chat-shell .messages { min-height:0; }
+  .chat-shell .feedback { gap:4px; }
+  #file-options { max-width:calc(100% - 16px); max-height:55dvh; overflow:auto; }
+}
+@media (max-width:1050px), (pointer:coarse) {
+  .shell :is(input,textarea,select) { font-size:16px; }
+  .chat-shell button { min-height:44px; }
+  .composer-tools > button:not(#remove-file) { width:44px; height:44px; }
+  .chat-shell .composer textarea { max-height:26dvh; }
+}
+@media (max-height:480px) {
+  .chat-shell .composer textarea { height:48px; }
+  .composer-dock { padding-top:4px; }
+}
