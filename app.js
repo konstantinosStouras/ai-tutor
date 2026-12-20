@@ -49,7 +49,7 @@ async function api(action, data = {}) {
 }
 function login(error = "") {
   $("#app").innerHTML =
-    `<main class="login"><section class="login-card"><div class="crest" aria-hidden="true">♧</div><h1>Your module. Your tutor.</h1><p>Stouras Module Tutor answers questions with citations from your course. Instructors can import materials from Google Drive and test answers before publication.</p><button id="google-login" ${auth ? "" : "disabled"}><span class="google" aria-hidden="true">G</span>Continue with Google</button>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}<p><a href="./about.html">How it works</a> · <a href="./privacy.html">Privacy policy</a></p></section></main>`;
+    `<main class="login"><section class="login-card"><div class="crest" aria-hidden="true">♧</div><h1>Your module. Your tutor.</h1><p>Stouras Module Tutor answers questions with citations from your course. Instructors can import materials from Google Drive and test answers before publication.</p>${location.pathname !== tutorRoot ? '<p>Joining a UCD class? Use your student Google account (@ucdconnect.ie). Signing in may add you to the class roster.</p>' : ""}<button id="google-login" ${auth ? "" : "disabled"}><span class="google" aria-hidden="true">G</span>Continue with Google</button>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}<p><a href="./about.html">How it works</a> · <a href="./privacy.html">Privacy policy</a></p></section></main>`;
   $("#google-login").onclick = () =>
     run(async () =>
       authSDK.signInWithPopup(auth, new authSDK.GoogleAuthProvider()),
@@ -525,14 +525,14 @@ async function admin(m, tab = "overview") {
   }
   if (tab === "access") {
     const roster = await api("roster", { module: m.id });
-    content = `<div class="card form"><h2>Enroll Google accounts</h2><p>A tutor link alone does not grant access. Personal and Workspace Google accounts, including UCD accounts, are supported.</p><form id="enroll">${input("Student Google email", "email", "", "email", true)}<button class="primary">Enroll student</button></form></div><h3>${roster.filter((x) => x.active).length} enrolled students</h3><div class="scroll"><table><tbody>${roster.map((x) => `<tr><td>${esc(x.email)}</td><td>${x.active ? "Enrolled" : "Removed"}</td><td>${x.active ? `<button data-action="unenroll" data-email="${esc(x.email)}">Remove access</button>` : ""}</td></tr>`).join("")}</tbody></table></div><form id="collaborate" class="card form" style="margin-top:20px"><h3>Collaborator access</h3><p>Only the owner can grant a collaborator. Use their Firebase user ID after they sign in.</p>${input("Collaborator user ID", "uid", "", "text", true)}<button>Add collaborator</button></form>`;
+    content = `<div class="card form"><h2>Enroll Google accounts</h2><p>${m.ucdAutoEnroll ? `Students who open the current link and sign in with a verified @ucdconnect.ie Google account join automatically until ${esc(m.classSize)} students are enrolled. Removing access prevents automatic re-enrolment. You can also add accounts manually.` : "A tutor link alone does not grant access. Personal and Workspace Google accounts, including UCD accounts, are supported."}</p><form id="enroll">${input("Student Google email", "email", "", "email", true)}<button class="primary">Enroll student</button></form></div><h3>${roster.filter((x) => x.active).length} enrolled students</h3><div class="scroll"><table><tbody>${roster.map((x) => `<tr><td>${esc(x.email)}</td><td>${x.active ? "Enrolled" : "Removed"}</td><td>${x.active ? `<button data-action="unenroll" data-email="${esc(x.email)}">Remove access</button>` : ""}</td></tr>`).join("")}</tbody></table></div><form id="collaborate" class="card form" style="margin-top:20px"><h3>Collaborator access</h3><p>Only the owner can grant a collaborator. Use their Firebase user ID after they sign in.</p>${input("Collaborator user ID", "uid", "", "text", true)}<button>Add collaborator</button></form>`;
   }
   if (tab === "publish") review = await api("quality", { module:m.id });
   if (review)
     content = `${publication(m,review)}
       <form id="student-link" class="card form"><h2>Student link</h2>
       <label>Link ending<input name="ending" value="${esc(m.slug)}" maxlength="64" required aria-describedby="link-help"></label>
-      <small id="link-help">Choose a unique ending using letters, numbers, hyphens or underscores. Previous links keep working. Students need enrollment and a published tutor.</small>
+      <small id="link-help">Choose a unique ending using letters, numbers, hyphens or underscores. ${m.ucdAutoEnroll ? "Share the current link for automatic UCD student enrolment. Previous links work for enrolled students only." : "Previous links keep working. Students need enrollment and a published tutor."}</small>
       <button class="primary">Save link ending</button>
       <label>Student URL<input readonly value="${esc(new URL(studentPath(m.slug), location.origin).href)}"></label></form>`;
   if (tab === "privacy") {
@@ -2314,6 +2314,11 @@ async function render() {
     if (!m) {
       try {
         const link = await api("resolveStudentLink", { ending });
+        if (seq !== renderSequence) return;
+        // A first visit can grant access after the original session was loaded.
+        if (!state.modules.some(x => x.id === link.id && x.published)) await refresh();
+        if (seq !== renderSequence) return;
+        if (link.joined) notify("You’re enrolled. You can now open this tutor from your dashboard.");
         m = state.modules.find(x => x.id === link.id && x.published);
         if (m) m.slug = link.slug;
       } catch (error) {
