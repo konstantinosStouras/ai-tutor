@@ -871,6 +871,7 @@ async function askTutor(data, onText) {
 }
 
 let chatGeneration = 0;
+let preparedChat;
 async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
@@ -888,6 +889,15 @@ async function chat(m, preview = false, recent = null) {
   const current = () => route === renderSequence && view === chatGeneration && conversation === state.conversation;
   sidebarEvents.abort();
   // A transient history failure must not discard a completed reply or lock the composer.
+  if (!recent && !m.paused && (preparedChat?.module !== m.id ||
+      preparedChat.preview !== preview || preparedChat.until < Date.now())) {
+    const attempt = {module:m.id, preview, until:Date.now()+240000};
+    preparedChat = attempt;
+    // Let the user type immediately while the server loads course passages.
+    api("prepareChat", {module:m.id, preview}).catch(() => {
+      if (preparedChat === attempt) preparedChat = null;
+    });
+  }
   let conversations = [];
   try { conversations = recent ?? await api("conversations", { module: m.id, preview }); }
   catch (error) {
