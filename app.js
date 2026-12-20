@@ -103,8 +103,9 @@ async function refresh() {
   Object.assign(state, s);
 }
 const cfg = (m) => m?.published || m?.draft || {};
-let conversationWidth = 245;
-let expandedWidth = 245;
+const minimumHistoryWidth = 260;
+let conversationWidth = 276;
+let expandedWidth = conversationWidth;
 function bindConversationSidebar() {
   const shell = $(".chat-shell");
   const grip = $("#conversation-divider");
@@ -139,7 +140,7 @@ function bindConversationSidebar() {
   }
   const limit = () => Math.min(360, Math.floor(shell.clientWidth / 3));
   function apply(width) {
-    conversationWidth = Math.max(0, Math.min(width, limit()));
+    conversationWidth = width <= 0 ? 0 : Math.max(minimumHistoryWidth, Math.min(width, limit()));
     shell.style.setProperty("--history-width", conversationWidth + "px");
     shell.classList.toggle("history-closed", conversationWidth === 0);
     grip.setAttribute("aria-valuenow", String(conversationWidth));
@@ -165,7 +166,7 @@ function bindConversationSidebar() {
   grip.onpointermove = event => {
     if (!grip.hasPointerCapture(event.pointerId)) return;
     const width = Math.round(event.clientX - shell.getBoundingClientRect().left);
-    apply(width < 90 ? 0 : Math.max(160, width));
+    apply(width < minimumHistoryWidth / 2 ? 0 : width);
   };
   grip.onlostpointercapture = () => {
     shell.classList.remove("resizing");
@@ -174,8 +175,8 @@ function bindConversationSidebar() {
   grip.onkeydown = event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === "Home" || event.key === "Enter" || (event.key === "ArrowLeft" && conversationWidth <= 160)) return collapse();
-    apply(event.key === "End" ? limit() : Math.max(160, conversationWidth + (event.key === "ArrowLeft" ? -20 : 20)));
+    if (event.key === "Home" || event.key === "Enter" || (event.key === "ArrowLeft" && conversationWidth <= minimumHistoryWidth)) return collapse();
+    apply(event.key === "End" ? limit() : conversationWidth + (event.key === "ArrowLeft" ? -20 : 20));
   };
   const sync = () => {
     if (!shell.isConnected) return;

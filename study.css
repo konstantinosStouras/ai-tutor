@@ -189,6 +189,13 @@
 }
 .chat-shell #module-navigation .history{margin-top:4px}
 .chat-shell #module-navigation .account{display:grid;gap:4px}
+.chat-shell #module-navigation .avatar{flex:none}
+.chat-shell #module-navigation summary div{min-width:0;overflow-wrap:normal}
+.chat-shell #module-navigation summary strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-shell #module-navigation summary strong + br{display:none}
+@media(min-width:1051px){
+  .chat-shell #module-navigation :is(.brand,#new-conversation,.data-link,.account button){white-space:nowrap}
+}
 @media(max-width:1050px){
   .chat-shell #module-navigation{padding-top:16px;gap:14px}
   .chat-shell #module-navigation #collapse-history{top:11px}
