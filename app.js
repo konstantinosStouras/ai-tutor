@@ -1,7 +1,7 @@
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
-import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261220evidence1";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221precise1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);

@@ -6,6 +6,16 @@ function terms(value) {
     .map(t=>t.length>5?t.replace(/(?:ies|ing|ed|es|s)$/,""):t);
 }
 const clean = value => String(value||"").replace(/\s+/g," ").trim();
+// Remove publisher notices before ranking and rendering. Leave the source
+// record and PDF untouched, including the locator used to open this page.
+function readable(value) {
+  return clean(String(value||"")
+    .replace(/(?:©|Copyright(?:\s+©)?)\s*[\p{Lu}\s.&’'‐-]{3,110}[-‐–—]\s*\d{1,4}(?=\s|$)/gu," ")
+    .replace(/(?:©|\bCopyright\b(?:\s*\(c\))?)[^\r\n]{0,180}?all rights reserved\.?/gi," ")
+    .replace(/(?:©|\bCopyright\b(?:\s*\(c\))?)\s*(?:\d{4}(?:[-–]\d{2,4})?\s*)?(?:by\s+)?(?:\p{Lu}[\p{L}.'’&-]*[ ,]*?)(?:\s+\p{Lu}[\p{L}.'’&-]*){0,8}\s*(?:\d{4})?\.?(?=\r?\n|$)/gmu," ")
+    .replace(/\ball rights reserved\.?/gi," "));
+}
+const slideTitle = /^[\p{Lu}\d\s()&,:/’'‐–—-]{12,180}(?=\s+\p{Lu}\p{Ll})/u;
 export const place = s => s.locator.replace(/ · AI visual description$/,"");
 export const visual = s => /AI visual description|Screenshot description/i.test(s.locator);
 export function groups(sources = []) {
@@ -31,7 +41,7 @@ function evidence(text, message, records) {
   const question=clean([message.question,message.questionEnglish].filter(Boolean).join(" "));
   const a=new Set(terms(answer)), q=new Set(terms(question));
   const phrases=pairs(terms(answer));
-  const quotes=records.map(r=>clean(r.supportQuote)).filter(s=>s.length>=8 && text.includes(s));
+  const quotes=records.map(r=>readable(r.supportQuote)).filter(s=>s.length>=8 && text.includes(s));
   const score = value => {
     const words=terms(value), unique=new Set(words);
     const shared=[...unique].filter(w=>a.has(w));
@@ -59,6 +69,9 @@ function evidence(text, message, records) {
     if(!values.has(value))continue;
     // Match the longest label immediately preceding this value. This keeps
     // dates and other columns from the preceding row outside the highlight.
+    // A percentage inside a sentence is not a table row.
+    if(!token[0].startsWith("(") && (percentages.length===1 ||
+        /^\s*[,;:]\s*\p{L}/u.test(text.slice(token.index+token[0].length))))continue;
     const from=Math.max(0,token.index-160);
     const prior=wordsOf(text.slice(from,token.index)).slice(-14);
     for(let i=0;i<prior.length;i++){
@@ -101,14 +114,17 @@ function evidence(text, message, records) {
   // Exclude running folios and titles from the scoring window. Preserve
   // them in the reader, including the original printed page number.
   const header=text.match(/^\d+\s+[A-Z]{2,}\d{2,}\s*:\s*.+?(?=\s+(?:\d+[.]?\s+|\p{Ll}))/u);
-  const offset=header?.[0].length || 0;
+  const offset=header?.[0].length || text.match(slideTitle)?.[0].length || 0;
   const body=text.slice(offset).replace(/\s+Updated:\s+\d{1,2}\s+\p{L}+\s+\d{4}$/u,"");
   for(const part of body.matchAll(/.+?(?:[.!?。！？]+(?=\s|$)|$)/gu)){
     const value=part[0].trim();
     if(value.length<5 || value.length>520 || /^(?:©|copyright|https?:|page \d+\b)/i.test(value))continue;
-    const weight=score(value);
+    const limit=/\d[\d,.]*\s*(?:words?|pages?|characters?|minutes?)\b/i.test(value) &&
+      /\b(?:word|page|length|character|time)[ -]?(?:count|limit|range|requirement)|how many (?:words|pages|characters|minutes)/i.test(question) &&
+      terms(value).some(w=>q.has(w) && !/^(?:words?|pages?|characters?|minutes?)$/.test(w));
+    const weight=score(value)+(limit?18:0);
     const start=offset+part.index+part[0].indexOf(value);
-    if(weight>=5)candidates.push(span(start,start+value.length,weight));
+    if(weight>=5)candidates.push({...span(start,start+value.length,weight),limit});
   }
   for(const quote of quotes){
     if(candidates.some(c=>c.text.includes(quote)))continue;
@@ -117,7 +133,8 @@ function evidence(text, message, records) {
   }
   const picked=[];
   for(const hit of candidates.sort((a,b)=>b.score-a.score)){
-    if(hit.score<candidates[0].score*.5 || picked.length===6)break;
+    if(picked.length===6)break;
+    if(!hit.limit && hit.score<candidates[0].score*.5 && !quotes.some(q=>hit.text.includes(q)))continue;
     if(!picked.some(m=>hit.start<m.end && m.start<hit.end))picked.push(hit);
   }
   return picked;
@@ -144,7 +161,7 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
   const q=new Set(terms(question)), a=new Set(terms(answer)), phrases=pairs(terms(question+" "+answer));
   const options=[];
   for(const [index,source] of sources.entries()){
-    let content=clean(source.text).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
+    let content=readable(source.text).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
     if(!content)continue;
     if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && prosePage(content)){
       const hits=evidence(content,message,[source]);
@@ -153,7 +170,7 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
         continue;
       }
     }
-    const direct=clean(source.supportQuote);
+    const direct=readable(source.supportQuote);
     if(direct.length>=4 && content.includes(direct)){
       options.push({text:direct,score:1e4,index,visual:visual(source),
         prefix:!content.startsWith(direct),suffix:!content.endsWith(direct)});
@@ -221,9 +238,7 @@ export function markedContext(value, snippets, esc){
 function documentBody(value, matches, esc) {
   let text=clean(value);
   // Slide templates often extract the credit/folio before a small-caps title.
-  const credit=/^©\s+[\p{Lu}\s.]{3,110}[-‐–—]\s*\d{1,4}\s+/u.exec(text)?.[0];
-  if(credit) text=text.slice(credit.length);
-  const title=/^[\p{Lu}\d\s()&,:/‐–—-]{12,180}(?=\s+\p{Lu}\p{Ll})/u.exec(text)?.[0];
+  const title=slideTitle.exec(text)?.[0];
   const compact = s=>s.replace(/\b([B-HJ-Z])\s+([A-Z]{2,})\b/g,"$1$2").replace(/\s+\)/g,")");
   let html="";
   if(title && !matches.some(m=>title.includes(m.text)||m.text.startsWith(title))){
@@ -266,7 +281,7 @@ function documentBody(value, matches, esc) {
     }
   }
   flush();flushList();
-  return html+paras.join("")+(credit?'<footer>'+esc(compact(credit.trim()))+'</footer>':"");
+  return html+paras.join("");
 }
 
 export function sourcePage(records,message,esc) {
@@ -278,19 +293,30 @@ export function sourcePage(records,message,esc) {
   for(const s of images)sheets.push({text:s.text,visual:true});
   return sheets.map(sheet=>{
     const candidates=sheet.visual?images:native;
-    const text=clean(sheet.text);
+    const text=readable(sheet.text);
     if(!sheet.visual && native.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
       const hits=evidence(text,message,candidates);
       return '<section class="reader-context" dir="auto">'+(hits.length ? pageBody(text,hits,esc) : documentBody(text,[],esc))+'</section>';
     }
     const matches=excerpts(candidates,message,Math.max(6,candidates.length),true)
-      .filter(m=>clean(sheet.text).includes(m.text));
+      .filter(m=>text.includes(m.text));
+    // For explanatory answers prefer a definition to an entire slide of
+    // adjacent consequences. Keep enumerations for explicit list answers.
+    if(!sheet.visual && /[►•▪●]/.test(text) && !/(?:^|\n)\s*(?:[-*]|\d+[.)])\s/m.test(message.answer||"")){
+      const claim=new Set(terms(clean(message.answer)));
+      const supported=matches.filter(m=>{
+        const words=[...new Set(terms(m.text))];
+        return !slideTitle.test(m.text) && (candidates.some(c=>readable(c.supportQuote)===m.text) ||
+          (words.length && words.filter(w=>claim.has(w)).length>=Math.max(2,words.length*.55)));
+      });
+      if(supported.length)matches.splice(0,matches.length,...supported.slice(0,3));
+    }
     for(const hit of matches.slice()){
       if(/[►•▪●]/.test(hit.text)){
         matches.push(...hit.text.split(/[►•▪●]/).map(s=>({text:s.trim()})).filter(x=>x.text.length>1));
       }
     }
     const label=sheet.visual ? '<div class="quote-label">AI visual description</div>' : "";
-    return '<section class="reader-context" dir="auto">'+label+documentBody(sheet.text,matches,esc)+'</section>';
+    return '<section class="reader-context" dir="auto">'+label+documentBody(text,matches,esc)+'</section>';
   }).join("");
 }

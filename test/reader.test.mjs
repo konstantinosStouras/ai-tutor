@@ -39,3 +39,28 @@ test("the strongest passage is targeted even when later, and source HTML stays i
   assert.ok(!html.includes("<script>"));
   assert.ok(!render("2 OTHER123 : Timing 2. Updated: 4 June 2026","A factory is closed.").marks.length);
 });
+
+test("percentage in prose retains its condition and consequence",()=>{
+  const line="As utilization approaches 100 % , performance deteriorates at an increasing rate.";
+  assert.deepEqual(render(line,"Waiting grows as utilization approaches 100%.","approaches 100 %").marks,[line]);
+});
+test("slide notices and titles stay outside formula evidence and cards",()=>{
+  const formula="Inventory = Flow rate × Flow time L = λ × W";
+  const page="© K ONSTANTINOS S TOURAS V ARIABILITY & Q UEUEING ‐15 L ITTLE ’ S L AW "+formula+". Copyright 2025 Course Press. All rights reserved.";
+  const {html,marks,preview}=render(page,formula,formula);
+  assert.doesNotMatch(html+preview,/©|Copyright|reserved|OURAS/);
+  assert.equal(marks[0],formula+".");
+});
+test("limits can be recovered from authorized page context outside the cited chunk",()=>{
+  const text="Upload your file to the correct submission area.";
+  const rule="Your post should be at least 900 words and no more than 1,100 words.";
+  const html=sourcePage([{text,locator:"Page 1",pageText:rule+" "+text,supportQuote:text}],
+    {question:"What is the post word limit and how do I submit?",answer:text},x=>x);
+  assert.ok(html.includes(">"+rule+"</mark>"));
+  assert.ok(html.includes(">"+text+"</mark>"));
+});
+test("a definition does not light up unrelated slide bullets",()=>{
+  const text="B OTTLENECK DRIVES S YSTEM C APACITY Find the bottleneck • The resource with minimum capacity • The resource with longest wait • Improve all investments in bottleneck capacity";
+  const {marks}=render(text,"The bottleneck is the resource with minimum capacity.","The resource with minimum capacity");
+  assert.deepEqual(marks,["The resource with minimum capacity"]);
+});
