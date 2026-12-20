@@ -19,6 +19,125 @@ export function groups(sources = []) {
   return [...by.values()];
 }
 const pairs = list => new Set(list.slice(1).map((w,i)=>list[i]+" "+w));
+// PDF extraction often flattens several rows or references into a single
+// sentence. Rank the original spans, never the answer text, for display.
+const wordsOf = s => [...s.matchAll(/[\p{L}\p{N}]+/gu)];
+const normalized = s => " "+wordsOf(s.toLowerCase()).map(m=>m[0]).join(" ")+" ";
+// Keep the slide/list renderer for bullet-only pages. A stray bullet after
+// a table or bibliography must not turn off structured matching.
+const prosePage = text => !/[►•▪●]/.test(text) || /\d\s*%|\[\w+\]\s+\p{Lu}/u.test(text);
+function evidence(text, message, records) {
+  const answer=clean([message.answer,message.answerEnglish].filter(Boolean).join(" "));
+  const question=clean([message.question,message.questionEnglish].filter(Boolean).join(" "));
+  const a=new Set(terms(answer)), q=new Set(terms(question));
+  const phrases=pairs(terms(answer));
+  const quotes=records.map(r=>clean(r.supportQuote)).filter(s=>s.length>=8 && text.includes(s));
+  const score = value => {
+    const words=terms(value), unique=new Set(words);
+    const shared=[...unique].filter(w=>a.has(w));
+    const adjacent=[...pairs(words)].filter(pair=>phrases.has(pair)).length;
+    const asked=shared.filter(w=>q.has(w)).length;
+    const direct=quotes.some(s=>value.includes(s) || (value.length>20 && s.includes(value)));
+    if (!direct && !adjacent && shared.length<3) return 0;
+    return (shared.length+adjacent*3+asked+Number(direct)*7)/Math.sqrt(Math.max(1,words.length/20));
+  };
+  const span = (start,end,weight) => ({start,end,score:weight,text:text.slice(start,end)});
+  const rows=[];
+  const percentages=[...text.matchAll(/\(?\d+(?:[.,]\d+)?\s*%\)?/g)];
+  const values=new Map();
+  const weights=[...answer.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)];
+  for(const [i,match] of weights.entries()){
+    const labels=values.get(match[1]) || [];
+    const before=answer.slice(i ? weights[i-1].index+weights[i-1][0].length : 0,match.index);
+    const after=answer.slice(match.index+match[0].length,weights[i+1]?.index);
+    labels.push({before:normalized(before.slice(-150)),after:normalized(after.slice(0,150))});
+    values.set(match[1],labels);
+  }
+  const seen=new Set();
+  for(const token of percentages){
+    const value=token[0].match(/[\d.,]+/)[0];
+    if(!values.has(value))continue;
+    // Match the longest label immediately preceding this value. This keeps
+    // dates and other columns from the preceding row outside the highlight.
+    const from=Math.max(0,token.index-160);
+    const prior=wordsOf(text.slice(from,token.index)).slice(-14);
+    for(let i=0;i<prior.length;i++){
+      const label=prior.slice(i).map(m=>m[0].toLowerCase()).join(" ");
+      if(!terms(label).length || /^\d+$/.test(label))continue;
+      const phrase=" "+label+" ";
+      const matches=values.get(value).some(({before,after})=>
+        before.endsWith(phrase) || after.startsWith(phrase) ||
+        (before.includes(phrase) && !after.includes(phrase)));
+      if(!matches)continue;
+      const key=label+" "+value;
+      if(seen.has(key))break;
+      seen.add(key);
+      const start=from+prior[i].index, end=token.index+token[0].length;
+      rows.push({...span(start,end,score(text.slice(start,end))+10),row:true});
+      break;
+    }
+  }
+  // Prefer one occurrence of each row over later subsection headings.
+  if(rows.length>=2 || (rows.length && values.size===1))return rows;
+
+  const entries=[];
+  const tags=[...text.matchAll(/\[[\p{L}\p{N}._-]{1,24}\]\s+(?=\p{Lu})/gu)];
+  for(const [i,tag] of tags.entries()){
+    const start=tag.index, next=tags[i+1]?.index ?? text.length;
+    const tail=text.slice(start,Math.min(next,start+480));
+    // Bibliographic entries often have no terminal full stop before the
+    // next paragraph. End after publisher/edition, before new prose.
+    const end=tail.search(/(?<=[.!?])(?<!\b\p{Lu}\.)\s+(?=\p{Lu})|\s+(?=(?:All|Our|The|For|Additional|Further|Students|Please|You|We)\s+\p{Ll})/u);
+    const value=(end<0?tail:tail.slice(0,end)).trimEnd();
+    const weight=score(value);
+    if(weight>=7 && value.length>tag[0].length+10)entries.push({...span(start,start+value.length,weight),row:true});
+  }
+  if(entries.length){
+    const threshold=Math.max(...entries.map(e=>e.score))*.22;
+    return entries.filter(m=>m.score>=threshold);
+  }
+
+  const candidates=[];
+  // Exclude running folios and titles from the scoring window. Preserve
+  // them in the reader, including the original printed page number.
+  const header=text.match(/^\d+\s+[A-Z]{2,}\d{2,}\s*:\s*.+?(?=\s+(?:\d+[.]?\s+|\p{Ll}))/u);
+  const offset=header?.[0].length || 0;
+  const body=text.slice(offset).replace(/\s+Updated:\s+\d{1,2}\s+\p{L}+\s+\d{4}$/u,"");
+  for(const part of body.matchAll(/.+?(?:[.!?。！？]+(?=\s|$)|$)/gu)){
+    const value=part[0].trim();
+    if(value.length<5 || value.length>520 || /^(?:©|copyright|https?:|page \d+\b)/i.test(value))continue;
+    const weight=score(value);
+    const start=offset+part.index+part[0].indexOf(value);
+    if(weight>=5)candidates.push(span(start,start+value.length,weight));
+  }
+  for(const quote of quotes){
+    if(candidates.some(c=>c.text.includes(quote)))continue;
+    const start=text.indexOf(quote);
+    if(start>=offset && quote.length<=520)candidates.push(span(start,start+quote.length,score(quote)));
+  }
+  const picked=[];
+  for(const hit of candidates.sort((a,b)=>b.score-a.score)){
+    if(hit.score<candidates[0].score*.5 || picked.length===6)break;
+    if(!picked.some(m=>hit.start<m.end && m.start<hit.end))picked.push(hit);
+  }
+  return picked;
+}
+
+function pageBody(text, hits, esc) {
+  // Mark before wrapping. Paragraph reflow must never split or lose a match.
+  const strongest=hits.reduce((best,m)=>!best || m.score>best.score ? m : best,null);
+  let html="", cursor=0;
+  const plain=value=>esc(value).replace(/([.!?。！？])(?<!\b\p{Lu}\.)\s+(?=[\p{Lu}\p{N}])|\s+(?=[►•▪●])/gu,"$1</p><p>");
+  for(const hit of hits.sort((a,b)=>a.start-b.start)){
+    if(hit.start<cursor)continue;
+    html+=plain(text.slice(cursor,hit.start));
+    if(hit.row && hit.start && !html.endsWith("<p>"))html+="</p><p>";
+    html+=(hit===strongest?'<mark data-best>':'<mark>')+esc(hit.text)+'</mark>';
+    cursor=hit.end;
+  }
+  return "<p>"+html+plain(text.slice(cursor))+"</p>";
+}
+
 export function excerpts(sources, message={}, limit=2, multiple=false) {
   const question=[message.question,message.questionEnglish].filter(Boolean).join(" ");
   const answer=[message.answer,message.answerEnglish].filter(Boolean).join(" ");
@@ -27,6 +146,13 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
   for(const [index,source] of sources.entries()){
     let content=clean(source.text).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
     if(!content)continue;
+    if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && prosePage(content)){
+      const hits=evidence(content,message,[source]);
+      if(hits.length){
+        for(const hit of hits)options.push({...hit,index,visual:false,prefix:hit.start>0,suffix:hit.end<content.length});
+        continue;
+      }
+    }
     const direct=clean(source.supportQuote);
     if(direct.length>=4 && content.includes(direct)){
       options.push({text:direct,score:1e4,index,visual:visual(source),
@@ -152,6 +278,11 @@ export function sourcePage(records,message,esc) {
   for(const s of images)sheets.push({text:s.text,visual:true});
   return sheets.map(sheet=>{
     const candidates=sheet.visual?images:native;
+    const text=clean(sheet.text);
+    if(!sheet.visual && native.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
+      const hits=evidence(text,message,candidates);
+      return '<section class="reader-context" dir="auto">'+(hits.length ? pageBody(text,hits,esc) : documentBody(text,[],esc))+'</section>';
+    }
     const matches=excerpts(candidates,message,Math.max(6,candidates.length),true)
       .filter(m=>clean(sheet.text).includes(m.text));
     for(const hit of matches.slice()){

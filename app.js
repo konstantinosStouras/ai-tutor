@@ -1,7 +1,7 @@
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
-import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261219f1";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261220evidence1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
@@ -962,11 +962,12 @@ async function showSource(module, conversation, request, source, review = false,
   dialog.setAttribute("aria-labelledby","reading-title");
   dialog.showModal();
   dialog.scrollTop=0;
-  const mark=content.querySelector("mark");
+  const mark=content.querySelector("mark[data-best]") || content.querySelector("mark");
   if(mark){
-    const header=content.querySelector(".reader-head").offsetHeight;
+    const header=content.querySelector(".reader-head");
+    const inset=getComputedStyle(header).position==="sticky" ? header.offsetHeight : 0;
     const offset=mark.getBoundingClientRect().top-dialog.getBoundingClientRect().top;
-    if(offset>dialog.clientHeight*.65) dialog.scrollTop=Math.max(0,offset-header-(dialog.clientHeight-header)*.26);
+    dialog.scrollTop=Math.max(0,offset-inset-(dialog.clientHeight-inset)*.23);
   }
 }
 $("#source").addEventListener("close",()=>{
