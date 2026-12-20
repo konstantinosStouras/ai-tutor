@@ -832,7 +832,7 @@ function showThinking(question, hasFile, signal) {
   $("#messages").append(row);
   row.scrollIntoView({ block: "center" });
 
-  // The API returns one complete reply. These are elapsed-time cues only.
+  // Show elapsed-time cues only until the first answer text arrives.
   const task = describeTask(question, hasFile);
   const start = performance.now();
   const timer = setInterval(() => {
@@ -850,6 +850,24 @@ function showThinking(question, hasFile, signal) {
   }
   signal.addEventListener("abort", stop);
   return stop;
+}
+
+async function askTutor(data, onText) {
+  if (!call?.stream || !globalThis.ReadableStream || !AbortSignal.timeout) return api("ask", data);
+  const epoch = authEpoch;
+  const reply = await call.stream({ action: "ask", data }, { signal: AbortSignal.timeout(125000) });
+  let finished = false;
+  const result = reply.data.then(value => { finished = true; return value; });
+  const consume = async () => {
+    for await (const chunk of reply.stream) {
+      if (epoch === authEpoch && typeof chunk?.delta === "string") onText(chunk.delta);
+    }
+    // A disconnected SSE stream can close without a final result.
+    if (!finished) throw Error("The answer stream was interrupted.");
+  };
+  const [answer] = await Promise.all([result, consume()]);
+  if (epoch !== authEpoch) throw Error("The signed-in account changed. Please try again.");
+  return answer;
 }
 
 let chatGeneration = 0;
@@ -1037,13 +1055,37 @@ async function chat(m, preview = false, recent = null) {
       lockComposer(true);
       status.textContent = "";
       const stopThinking = showThinking(question, Boolean(file || attachments.length), signal);
+      const draft = document.createElement("article");
+      draft.className = "answer streaming";
+      draft.dir = "auto";
+      draft.setAttribute("aria-live", "off");
+      draft.setAttribute("aria-busy", "true");
+      let partial = "", frame = 0;
+      function appendAnswer(delta) {
+        if (!current() || signal.aborted || !delta) return;
+        if (!partial) {
+          stopThinking();
+          $("#messages").append(draft);
+        }
+        partial += delta;
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!current() || !draft.isConnected) return;
+          const bottom = $(".composer-dock").getBoundingClientRect().top - 12;
+          const follow = draft.getBoundingClientRect().bottom <= bottom + 48;
+          draft.innerHTML = prose(partial);
+          const overflow = draft.getBoundingClientRect().bottom - bottom;
+          if (follow && overflow > 0) window.scrollBy(0, overflow);
+        });
+      }
       try {
         if (!state.pending && file) {
           attachments = [{ filename: file.name, data: await blobBase64(file) }];
           if (!current()) return;
         }
         state.pending = { request, question, attachments, replaces };
-        const r = await api("ask", {
+        const r = await askTutor({
           module: m.id,
           conversation,
           request,
@@ -1051,7 +1093,7 @@ async function chat(m, preview = false, recent = null) {
           attachments,
           ...(replaces ? { replaces } : {}),
           preview,
-        });
+        }, appendAnswer);
         if (!current()) return;
         accepted = true;
         if (r.status === "pending") throw Error("The tutor is still preparing the answer.");
@@ -1091,6 +1133,8 @@ async function chat(m, preview = false, recent = null) {
           `${error.message} Your question remains in the box. Submitting it again uses the same request ID.`,
         );
       } finally {
+        cancelAnimationFrame(frame);
+        draft.remove();
         stopThinking();
       }
     }, e.submitter);

@@ -473,6 +473,16 @@ html:has(#source[open]) {overflow:hidden}
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.streaming .tutor-prose > :last-child:is(p,h1,h2,h3,h4,blockquote)::after {
+  content: "";
+  display: inline-block;
+  width: .48em;
+  height: .48em;
+  margin-inline-start: .3em;
+  border-radius: 50%;
+  background: var(--green);
+  vertical-align: middle;
+}
 .answer p {
   margin: 0;
 }
