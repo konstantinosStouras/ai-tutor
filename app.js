@@ -286,6 +286,54 @@ function confirmDeletion(m) {
   $("#app").append(dialog);
   dialog.showModal();
 }
+function showModuleUsage(moduleId, anchor, signal) {
+  const box = document.createElement("section");
+  box.className = "module-usage";
+  box.setAttribute("aria-label", "Module questions today");
+  box.innerHTML = `<strong>Questions today</strong>
+    <div class="usage-counts" role="status">Checking usage…</div>
+    <progress hidden aria-label="Daily module questions used"></progress>
+    <small></small>`;
+  anchor.after(box);
+  const counts = box.querySelector(".usage-counts");
+  const bar = box.querySelector("progress");
+  const note = box.querySelector("small");
+  const number = new Intl.NumberFormat("en-IE");
+  let timer, sequence = 0;
+  async function refreshUsage() {
+    clearTimeout(timer);
+    const turn = ++sequence;
+    if (signal.aborted || document.hidden) return;
+    let delay = 60000;
+    try {
+      const {used,limit,remaining,resetsAt} = await api("moduleQuestionUsage",{module:moduleId});
+      if (signal.aborted || turn !== sequence) return;
+      const label = number.format(used) + " of " + number.format(limit) + " used";
+      counts.innerHTML = `<span>${label}</span><strong>${number.format(remaining)} left</strong>`;
+      box.classList.toggle("near-limit", used >= limit * 0.8);
+      bar.max = limit;
+      bar.value = used;
+      bar.setAttribute("aria-valuetext", label);
+      bar.hidden = false;
+      const reset = new Date(resetsAt).toLocaleTimeString(undefined, {
+        hour:"2-digit", minute:"2-digit", timeZoneName:"short"
+      });
+      note.textContent = "Includes previews · Resets at " + reset;
+      delay = Math.min(delay, Math.max(5000, resetsAt - Date.now() + 500));
+    } catch {
+      if (signal.aborted || turn !== sequence) return;
+      counts.textContent = "Usage temporarily unavailable";
+      bar.hidden = true;
+      note.textContent = "Retrying in one minute";
+    }
+    timer = setTimeout(refreshUsage, delay);
+  }
+  signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
+  document.addEventListener("visibilitychange",refreshUsage,{signal});
+  window.addEventListener("focus",refreshUsage,{signal});
+  refreshUsage();
+}
+
 function dashboard() {
   state.expanded.clear();
   shell(
@@ -317,6 +365,7 @@ function dashboard() {
     meta.className = "muted";
     meta.textContent = `${m.studentCount || 0} enrolled students`;
     card.insertBefore(meta, card.querySelector(".actions"));
+    showModuleUsage(m.id, meta, sidebarEvents.signal);
     if (state.user.admin || m.owner === state.user.uid) {
       const button = document.createElement("button");
       button.className = "delete-tutor";
