@@ -1040,8 +1040,17 @@ async function showSource(module, conversation, request, source, review = false,
   if(mark){
     const header=content.querySelector(".reader-head");
     const inset=getComputedStyle(header).position==="sticky" ? header.offsetHeight : 0;
-    const offset=mark.getBoundingClientRect().top-dialog.getBoundingClientRect().top;
-    dialog.scrollTop=Math.max(0,offset-inset-(dialog.clientHeight-inset)*.23);
+    const available=dialog.clientHeight-inset;
+    const target=mark.getBoundingClientRect();
+    const marks=content.querySelectorAll("mark");
+    const first=marks[0].getBoundingClientRect().top;
+    const last=marks[marks.length-1].getBoundingClientRect().bottom;
+    // Keep a compact group together below the sticky title. When it cannot
+    // fit, leave the strongest passage in view with some context above it.
+    const top=last-first<=available-24
+      ? first-(available-(last-first))/2
+      : target.top-Math.max(0,Math.min(available*.23,available-target.height-12));
+    dialog.scrollTop=Math.max(0,top-dialog.getBoundingClientRect().top-inset);
   }
 }
 $("#source").addEventListener("close",()=>{
