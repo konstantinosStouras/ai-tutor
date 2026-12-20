@@ -16,6 +16,17 @@
 body {
   margin: 0;
 }
+.shell:not(.chat-shell) > .sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100dvh;
+  overflow-y: auto;
+  z-index: 3;
+}
+.shell:not(.chat-shell) > .sidebar > * {
+  flex-shrink: 0;
+}
 h1,
 h2,
 h3,
@@ -781,6 +792,34 @@ pre {
   }
 }
 @media (max-width: 700px) {
+  .shell:not(.chat-shell) > .sidebar {
+    height: auto;
+    max-height: 50dvh;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .shell:not(.chat-shell) > .sidebar .brand {
+    font-size: 17px;
+  }
+  .shell:not(.chat-shell) > .sidebar .brand:after {
+    display: none;
+  }
+  .shell:not(.chat-shell) > .sidebar nav {
+    grid-area: 1 / 2;
+    text-align: right;
+    font-size: 13px;
+  }
+  .shell:not(.chat-shell) > .sidebar :is(select, .account) {
+    grid-column: 1 / -1;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .shell:not(.chat-shell) > .sidebar .account button {
+    flex-shrink: 0;
+  }
   .shell {
     grid-template-columns: 1fr;
   }
