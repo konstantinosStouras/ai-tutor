@@ -306,6 +306,9 @@ textarea:focus-visible {
   gap:4px 10px;
   margin-top:6px;
 }
+.module-usage .usage-breakdown { margin:10px 0; font-size:13px; }
+.usage-breakdown > div { display:flex; justify-content:space-between; gap:8px; padding:2px 0; }
+.usage-breakdown dd { margin:0; font-weight:700; color:#174632; }
 .module-usage .usage-counts strong { color:var(--usage-color); }
 .module-usage progress:not([hidden]) {
   display:block;

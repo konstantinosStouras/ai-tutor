@@ -301,10 +301,12 @@ function showModuleUsage(moduleId, anchor, signal) {
   box.innerHTML = `<strong>Questions today</strong>
     <div class="usage-counts" role="status">Checking usage…</div>
     <progress hidden aria-label="Daily module questions used"></progress>
+    <dl class="usage-breakdown" aria-label="Questions by source"></dl>
     <small></small>`;
   anchor.after(box);
   const counts = box.querySelector(".usage-counts");
   const bar = box.querySelector("progress");
+  const detail = box.querySelector(".usage-breakdown");
   const note = box.querySelector("small");
   const number = new Intl.NumberFormat("en-IE");
   let timer, sequence = 0;
@@ -314,7 +316,7 @@ function showModuleUsage(moduleId, anchor, signal) {
     if (signal.aborted || document.hidden) return;
     let delay = 60000;
     try {
-      const {used,limit,remaining,resetsAt} = await api("moduleQuestionUsage",{module:moduleId});
+      const {used,limit,remaining,resetsAt,breakdown} = await api("moduleQuestionUsage",{module:moduleId});
       if (signal.aborted || turn !== sequence) return;
       const label = number.format(used) + " of " + number.format(limit) + " used";
       counts.innerHTML = `<span>${label}</span><strong>${number.format(remaining)} left</strong>`;
@@ -326,12 +328,28 @@ function showModuleUsage(moduleId, anchor, signal) {
       const reset = new Date(resetsAt).toLocaleTimeString(undefined, {
         hour:"2-digit", minute:"2-digit", timeZoneName:"short"
       });
-      note.textContent = "Includes previews · Resets at " + reset;
+      const parts = [
+        ["Students", breakdown.students],
+        ["Instructor previews", breakdown.previews],
+      ];
+      if (breakdown.instructors) parts.push(["Instructors in student view", breakdown.instructors]);
+      if (breakdown.unclassified) parts.push(["Unclassified", breakdown.unclassified]);
+      detail.replaceChildren(...parts.map(([name,value]) => {
+        const row = document.createElement("div");
+        const label = document.createElement("dt");
+        const count = document.createElement("dd");
+        label.textContent = name;
+        count.textContent = number.format(value);
+        row.append(label,count);
+        return row;
+      }));
+      note.textContent = "Resets at " + reset;
       delay = Math.min(delay, Math.max(5000, resetsAt - Date.now() + 500));
     } catch {
       if (signal.aborted || turn !== sequence) return;
       counts.textContent = "Usage temporarily unavailable";
       bar.hidden = true;
+      detail.replaceChildren();
       note.textContent = "Retrying in one minute";
     }
     timer = setTimeout(refreshUsage, delay);
