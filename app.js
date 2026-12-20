@@ -18,6 +18,8 @@ const state = {
   connections: [],
   catalog: {},
   conversations: [],
+  topics: [],
+  expanded: new Map(),
   messages: [],
   conversation: crypto.randomUUID(),
   pending: null,
@@ -25,6 +27,7 @@ const state = {
 let auth, authSDK, call;
 let authEpoch = 0;
 const tutorRoot = "/ai-tutor/";
+if (location.hash === "#/") history.replaceState(null, "", tutorRoot);
 const studentPath = slug => tutorRoot + encodeURIComponent(slug);
 const studentHref = m => m.slug ? studentPath(m.slug) : `#/t/${m.id}`;
 const incomingStudent = new URLSearchParams(location.search).get("student");
@@ -166,7 +169,7 @@ function shell(content, selected = null, student = false) {
     ? state.modules.filter((m) => m.published)
     : state.modules;
   $("#app").innerHTML =
-    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="#/" class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="#/">Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history"><h3>Recent conversations</h3>${state.conversations.map((c) => `<button data-conversation="${esc(c.id)}" class="${c.id === state.conversation ? "active" : ""}">◯ ${esc(c.title)}</button>`).join("") || "<small>No conversations yet.</small>"}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div><button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
+    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div><button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
   if (student) bindConversationSidebar();
   $("#signout").onclick = () => run(() => authSDK.signOut(auth));
   const select = $("#module-switch");
@@ -184,7 +187,51 @@ function bindActions(root = document) {
       (b) => (b.onclick = () => run(() => actions[b.dataset.action](b), b)),
     );
 }
+document.addEventListener("click", event => {
+  if (!event.target.closest("a[data-dashboard]") || event.defaultPrevented ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+  event.preventDefault();
+  if (location.pathname !== tutorRoot || location.hash) history.pushState(null, "", tutorRoot);
+  run(render);
+});
+
+function confirmDeletion(m) {
+  const c = cfg(m);
+  const dialog = document.createElement("dialog");
+  dialog.className = "delete-dialog";
+  dialog.setAttribute("aria-labelledby", "delete-title");
+  dialog.innerHTML = `<form class="form">
+    <h2 id="delete-title">Delete ${esc(c.title)}?</h2>
+    <p>Students will lose access immediately. This permanently deletes the tutor, its imported materials, enrolments and conversations. Original files and provider connections are kept.</p>
+    <label>Type <strong>${esc(c.code)}</strong> to confirm
+      <input autocomplete="off" required autofocus>
+    </label>
+    <div class="actions"><button type="button">Cancel</button>
+      <button class="delete-tutor" disabled>Delete permanently</button></div>
+  </form>`;
+  const input = dialog.querySelector("input");
+  const [cancel, submit] = dialog.querySelectorAll("button");
+  input.oninput = () => { submit.disabled = input.value.trim() !== c.code; };
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    if (submit.disabled || input.value.trim() !== c.code) return;
+    dialog.close();
+    const epoch = authEpoch;
+    run(async () => {
+      await api("deleteTutor", { module: m.id, code: c.code });
+      if (epoch !== authEpoch) return;
+      state.modules = state.modules.filter(item => item.id !== m.id);
+      await render();
+      notify(c.title + " deleted.");
+    }, document.querySelector('[data-delete-tutor="' + m.id + '"]'));
+  };
+  $("#app").append(dialog);
+  dialog.showModal();
+}
 function dashboard() {
+  state.expanded.clear();
   shell(
     `<header class="topline"><div><p class="muted">YOUR TEACHING & LEARNING SPACE</p><h1>${state.user.instructor ? "Your module tutors" : "Your modules"}</h1><p class="muted">${state.user.instructor ? "Build, test and improve a tutor grounded in your teaching materials." : "A little support for your next step in learning."}</p></div>${state.user.instructor ? '<a class="button primary" href="#/create">＋ Create tutor</a>' : ""}</header><div class="cards">${
       state.modules
@@ -213,6 +260,14 @@ function dashboard() {
     meta.className = "muted";
     meta.textContent = `${m.studentCount || 0} enrolled students`;
     card.insertBefore(meta, card.querySelector(".actions"));
+    if (state.user.admin || m.owner === state.user.uid) {
+      const button = document.createElement("button");
+      button.className = "delete-tutor";
+      button.dataset.deleteTutor = m.id;
+      button.textContent = "Delete tutor";
+      button.onclick = () => confirmDeletion(m);
+      card.querySelector(".actions").append(button);
+    }
   });
   if (state.user.admin) {
     const b = document.createElement("button");
@@ -337,7 +392,7 @@ async function admin(m, tab = "overview") {
   }
   if (tab === "conversations") {
     const cs = await api("conversations", { module: m.id, review: true });
-    content = `<div class="topline"><div><h2>Student questions & conversations</h2><p>Review questions to identify gaps and improve this tutor. Published instructions change only when you approve and publish a new draft.</p></div><button data-action="export">Export CSV</button></div><label>Filter conversations<input id="filter" placeholder="Search question or student ID"></label><div id="review-list">${cs.map((c) => `<article class="card review-row" style="margin:12px 0"><strong>${esc(c.title)}</strong><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}${c.preview ? " · instructor preview" : ""}</small></p><button data-action="review" data-conversation="${c.id}">Inspect questions & evidence</button><div id="review-${c.id}"></div></article>`).join("") || '<div class="empty">Questions will appear after students use this module.</div>'}</div>`;
+    content = `<div class="topline"><div><h2>Student questions & conversations</h2><p>Review questions to identify gaps and improve this tutor. Published instructions change only when you approve and publish a new draft.</p></div><button data-action="export">Export CSV</button></div><label>Filter conversations<input id="filter" placeholder="Search question or student ID"></label><div id="review-list">${cs.map((c) => `<article class="card review-row" style="margin:12px 0"><strong>${esc(c.title)}</strong><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}${c.preview ? " · instructor preview" : ""}</small></p><button data-action="review" data-conversation="${c.id}">Inspect questions & evidence</button> <button class="delete-tutor" data-action="deleteReview" data-conversation="${c.id}">Delete conversation</button><div id="review-${c.id}"></div></article>`).join("") || '<div class="empty">Questions will appear after students use this module.</div>'}</div>`;
   }
   if (tab === "analytics") {
     const a = await api("analytics", { module: m.id });
@@ -691,6 +746,15 @@ const actions = {
   async export() {
     await downloadExport(currentModule().id, true);
   },
+  async deleteReview(b) {
+    const title = b.closest("article").querySelector("strong").textContent;
+    if (!confirm('Permanently delete “' + title + '” for everyone, including its review record? This cannot be undone.')) return;
+    const module = currentModule().id, conversation = b.dataset.conversation;
+    await api("deleteConversation", {module, conversation, review:true});
+    if (state.conversation === conversation) state.chatModule = null;
+    await render();
+    notify("Conversation permanently deleted.");
+  },
   async review(b) {
     const module = currentModule().id,
       conversation = b.dataset.conversation;
@@ -872,6 +936,96 @@ async function askTutor(data, onText) {
 
 let chatGeneration = 0;
 let preparedChat;
+function historyMarkup() {
+  const row = c => `<div class="history-row">
+    <button data-conversation="${esc(c.id)}" class="${c.id === state.conversation ? "active" : ""}">◯ ${esc(c.title)}</button>
+    <button class="history-icon" data-remove-chat="${esc(c.id)}" aria-label="Delete chat: ${esc(c.title)}" title="Delete chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
+  </div>`;
+  const byTopic = new Map(state.topics.map(t => [t.id, []]));
+  const other = [];
+  for (const c of state.conversations) (byTopic.get(c.topic) || other).push(c);
+  return `<div class="history-row"><h3>Topics</h3><button id="create-topic" title="Create topic" aria-label="Create topic" class="history-icon">＋</button></div>
+    ${state.topics.map(t => {
+      const chats = byTopic.get(t.id), count = state.expanded.get(t.id) || 0;
+      return `<div class="topic"><div class="history-row">
+        <button data-toggle-topic="${esc(t.id)}" aria-expanded="${!!count}"><span aria-hidden="true">${count ? "▾" : "▸"}</span> ${esc(t.name)}</button>
+        <button class="history-icon" data-new-topic-chat="${esc(t.id)}" aria-label="New chat in ${esc(t.name)}" title="New chat in this topic">＋</button></div>
+        ${count ? `<div class="topic-chats">${chats.slice(0,count).map(row).join("") || "<small>No chats yet</small>"}
+          ${chats.length > count ? `<button data-more-topic="${esc(t.id)}">Show more</button>` : ""}</div>` : ""}</div>`;
+    }).join("")}
+    <h3>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
+}
+
+function bindHistory(m, preview, current) {
+  let historySelection = 0;
+  const history = $(".history");
+  const paint = () => { history.innerHTML = historyMarkup(); };
+  const start = topic => {
+    Object.assign(state, { conversation:crypto.randomUUID(), pending:null, editing:null, messages:[], topic });
+    if (topic) state.expanded.set(topic, 5);
+    return chat(m, preview, state.conversations);
+  };
+  $("#new-conversation").onclick = () => run(() => start(null));
+  async function remove(id) {
+    const c = state.conversations.find(item => item.id === id);
+    if (!c || !confirm('Delete “' + c.title + '” from your history? Instructor review records remain until expiry or erasure.')) return;
+    await api("deleteConversation", {module:m.id, conversation:id});
+    if (!current()) return;
+    state.conversations = state.conversations.filter(item => item.id !== id);
+    if (id === state.conversation) await start(null);
+    else paint();
+  }
+  $("#hide").onclick = () => run(() => remove(state.conversation));
+  history.onclick = event => {
+    const b = event.target.closest("button");
+    if (!b || !current()) return;
+    const {toggleTopic, moreTopic, newTopicChat, removeChat, conversation} = b.dataset;
+    run(async () => {
+      if (b.id === "create-topic") {
+        const name = prompt("Name your topic (up to 60 characters)")?.trim();
+        if (!name) return;
+        const topic = await api("createTopic", {module:m.id, preview, name});
+        if (!current()) return;
+        state.topics.unshift(topic);
+        const select = $("#move-topic");
+        if (select) select.add(new Option(topic.name, topic.id));
+        paint();
+      } else if (toggleTopic) {
+        if (state.expanded.has(toggleTopic)) state.expanded.delete(toggleTopic);
+        else state.expanded.set(toggleTopic, 5);
+        paint();
+      } else if (moreTopic) {
+        state.expanded.set(moreTopic, state.expanded.get(moreTopic) + 5);
+        paint();
+      } else if (newTopicChat) await start(newTopicChat);
+      else if (removeChat) await remove(removeChat);
+      else if (conversation) {
+        const selection = ++historySelection;
+        const messages = await api("messages", {module:m.id, conversation, preview});
+        if (!current() || selection !== historySelection) return;
+        Object.assign(state, { conversation, pending:null, editing:null, messages });
+        await chat(m, preview);
+      }
+    }, b);
+  };
+  const select = $("#move-topic");
+  if (select) select.onchange = () => run(async () => {
+    const topic = select.value || null;
+    try {
+      await api("moveConversation", { module:m.id, preview, conversation:state.conversation, topic });
+      if (!current()) return;
+      state.topic = topic;
+      state.conversations.find(c => c.id === state.conversation).topic = topic;
+      if (topic) {
+        const grouped = state.conversations.filter(c => c.topic === topic);
+        const index = grouped.findIndex(c => c.id === state.conversation);
+        state.expanded.set(topic, Math.max(state.expanded.get(topic) || 5, Math.ceil((index + 1) / 5) * 5));
+      }
+      paint();
+    } finally { select.value = state.topic || ""; }
+  }, select);
+}
+
 async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
@@ -879,6 +1033,9 @@ async function chat(m, preview = false, recent = null) {
     state.reportReturn=null;
     state.conversation = crypto.randomUUID();
     state.messages = [];
+    state.topic = null;
+    state.topics = [];
+    state.expanded = new Map();
     state.chatModule = m.id;
     state.preview = preview;
     state.pending = null;
@@ -899,7 +1056,12 @@ async function chat(m, preview = false, recent = null) {
     });
   }
   let conversations = [];
-  try { conversations = recent ?? await api("conversations", { module: m.id, preview }); }
+  try {
+    const result = recent ?? await api("conversations", { module: m.id, preview, includeTopics:true });
+    if (!current()) return;
+    conversations = Array.isArray(result) ? result : result.conversations;
+    if (result.topics) state.topics = result.topics;
+  }
   catch (error) {
     if (!current()) return;
     notify("Recent conversations could not be loaded. " + error.message);
@@ -907,8 +1069,10 @@ async function chat(m, preview = false, recent = null) {
   if (!current()) return;
   state.conversations = conversations.filter(c => Boolean(c.preview) === preview);
   const currentConversation = state.conversations.find(c => c.id === state.conversation);
+  if (currentConversation) state.topic = currentConversation.topic || null;
+  const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
     m,
     true,
   );
@@ -922,7 +1086,7 @@ async function chat(m, preview = false, recent = null) {
   bindAttachments();
   const { signal } = sidebarEvents;
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
-  let recording = null, sending = false, historySelection = 0;
+  let recording = null, sending = false;
   box.addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 ||
         e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1020,29 +1184,7 @@ async function chat(m, preview = false, recent = null) {
     button.setAttribute("aria-pressed", "true"); button.title = button.ariaLabel = "Stop recording";
     $("#voice-status").textContent = "Listening… Stop when finished (maximum 60 seconds). Audio will be sent to OpenAI. Your instructor can review the submitted text.";
   });
-  $("#new-conversation").onclick = () => {
-    if (!current()) return;
-    state.editing = null;
-    state.conversation = crypto.randomUUID();
-    state.messages = [];
-    state.pending = null;
-    run(() => chat(m, preview));
-  };
-  document.querySelectorAll("[data-conversation]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        run(async () => {
-          const selection = ++historySelection;
-          const selected = b.dataset.conversation;
-          const messages = await api("messages", { module: m.id, conversation: selected, preview });
-          if (!current() || selection !== historySelection) return;
-          state.conversation = selected;
-          state.pending = null;
-          state.editing = null;
-          state.messages = messages;
-          await chat(m, preview);
-        })),
-  );
+  bindHistory(m, preview, current);
   $("#ask").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
@@ -1096,6 +1238,7 @@ async function chat(m, preview = false, recent = null) {
         }
         state.pending = { request, question, attachments, replaces };
         const r = await askTutor({
+          ...(state.topic ? {topic:state.topic} : {}),
           module: m.id,
           conversation,
           request,
@@ -1116,7 +1259,7 @@ async function chat(m, preview = false, recent = null) {
           const before = editIndex>=0 ? state.messages.slice(0,editIndex) : state.messages;
           state.messages = [...before.filter(x=>x.id!==request), {...r, question, id:request}];
           const title = currentConversation?.title || question.slice(0,90);
-          recent = [{...currentConversation, id:conversation,title,preview}, ...state.conversations.filter(x=>x.id!==conversation)];
+          recent = [{...currentConversation, id:conversation,title,preview,topic:state.topic}, ...state.conversations.filter(x=>x.id!==conversation)];
         } else {
           const messages = await api("messages", { module: m.id, conversation, preview });
           if (!current()) return;
@@ -1226,19 +1369,6 @@ async function chat(m, preview = false, recent = null) {
   }, b));
   if ($("#cancel-edit")) $("#cancel-edit").onclick = () => { state.editing = null; run(() => chat(m, preview)); };
   $("#export-own").onclick = () => run(() => downloadExport(m.id));
-  $("#hide").onclick = () =>
-    run(async () => {
-      await api("deleteConversation", {
-        module: m.id,
-        conversation,
-      });
-      if (!current()) return;
-      state.pending = null;
-      state.conversation = crypto.randomUUID();
-      state.messages = [];
-      state.editing = null;
-      await chat(m, preview);
-    });
   if (state.pending) showRetry();
   else if (state.editing) $("#question").value = state.messages.find(r => r.id === state.editing)?.question || "";
   if (state.reportReturn?.conversation===conversation) {
@@ -1289,7 +1419,7 @@ function messageMarkup(r) {
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records under the module retention policy. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));
@@ -1305,6 +1435,7 @@ function openStudent(m) {
   run(render);
 }
 async function render() {
+  if (location.hash === "#/") history.replaceState(null, "", tutorRoot);
   if (!state.user) return login();
   const seq = ++renderSequence;
   const [kind, moduleId, tab, chatId, requestId] = location.hash.replace(/^#\//, "").split("/");
@@ -1319,7 +1450,7 @@ async function render() {
         if (m) m.slug = link.slug;
       } catch (error) {
         if (seq === renderSequence) {
-          shell('<section class="card"><h1>Tutor unavailable</h1><p>' + esc(error.message) + '</p><a href="#/">Return to dashboard</a></section>');
+          shell('<section class="card"><h1>Tutor unavailable</h1><p>' + esc(error.message) + '</p><a href="/ai-tutor/" data-dashboard>Return to dashboard</a></section>');
         }
         return;
       }
@@ -1420,6 +1551,9 @@ async function init() {
       state.connections = [];
       state.catalog = {};
       state.editing = null;
+      state.topic = null;
+      state.topics = [];
+      state.expanded.clear();
       state.chatModule = null;
       state.conversation = crypto.randomUUID();
       state.conversations = [];
