@@ -982,10 +982,12 @@ function historyMarkup() {
   const row = c => {
     const action = c.pinned ? "Unpin chat" : "Pin chat";
     const working = workingChats.has(c.id);
+    const pin = c.temporary ? "" : `<button class="history-icon" data-pin-chat="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${action}" aria-label="${action}: ${esc(c.title)}">${menuIcon("pin")}</button>`;
     return `<div class="history-row chat-row">
+      ${c.pinned ? pin : ""}
       <button data-conversation="${esc(c.id)}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks({...c,pinned:false})}${esc(c.title)}</button>
       ${working ? '<span role="status" aria-label="Working" title="Working" class="chat-working"></span>' : ""}
-      ${c.temporary ? "" : `<button class="history-icon" data-pin-chat="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${action}" aria-label="${action}: ${esc(c.title)}"><span class="${c.pinned ? "pin-mark" : ""}">${menuIcon("pin")}</span></button>
+      ${c.temporary ? "" : `${c.pinned ? "" : pin}
       <button class="history-icon" data-remove-chat="${esc(c.id)}" title="Delete chat" aria-label="Delete chat: ${esc(c.title)}" ${working ? "disabled" : ""}>${menuIcon("delete")}</button>
       ${options(c.title)}`}
     </div>`;
