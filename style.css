@@ -1051,8 +1051,22 @@ button.delete-tutor:enabled:hover, .delete-dialog button.delete-tutor:enabled { 
 .chat-row [data-pin-chat] { color:#cbdbd2; }
 .chat-row [data-pin-chat] svg { display:block; transform:rotate(32deg); margin:0; width:16px; height:16px; }
 .chat-row [data-pin-chat][aria-pressed=true] svg { fill:currentColor; }
-.chat-row [data-remove-chat] { color:#ff8581; }
-.chat-row [data-remove-chat]:hover { color:#ffb1b1; background:#ac141455; }
+.chat-row [data-remove-chat] { color:#c3d6c9; }
+.chat-row [data-remove-chat]:is(:hover,:focus-visible) {
+  color:#ffb9b5;
+  background:#ff665529;
+}
+@media (hover:hover) and (pointer:fine) {
+  /* Reserve the button's space so titles and adjacent controls stay still. */
+  .chat-row:not(:hover) [data-remove-chat]:not(:focus-visible) {
+    opacity:0;
+    pointer-events:none;
+  }
+  .chat-row:hover { background:#ffffff0d; border-radius:8px; }
+  @media (prefers-reduced-motion:no-preference) {
+    .chat-row:hover [data-remove-chat] { transition:opacity 110ms ease-out; }
+  }
+}
 .chat-working { flex:none; width:14px; height:14px; border:2px solid #ffffff50; border-top-color:white; border-radius:50%; animation:chat-spin .85s linear infinite; }
 @keyframes chat-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .chat-working { animation:none; } }
