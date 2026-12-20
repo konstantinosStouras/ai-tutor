@@ -314,6 +314,67 @@ function showDailyParticipants(m, signal) {
   const body = table.querySelector("tbody");
   const note = dialog.querySelector("small");
   let timer;
+  const review = document.createElement("section");
+  review.hidden = true;
+  review.innerHTML = `<button type="button" class="participants-back">← Back to students</button>
+    <h3 tabindex="-1"></h3><div class="daily-turns"></div>`;
+  table.before(review);
+  const title = review.querySelector("h3");
+  const turns = review.querySelector(".daily-turns");
+  let generation = 0;
+  function showList(trigger) {
+    ++generation;
+    clearTimeout(timer);
+    review.hidden = true;
+    dialog.classList.remove("reviewing-student");
+    turns.replaceChildren();
+    title.textContent = "";
+    table.hidden = false;
+    note.hidden = false;
+    status.hidden = false;
+    trigger.focus();
+    load();
+  }
+  async function showExchanges(student, trigger, day) {
+    const current = ++generation;
+    clearTimeout(timer);
+    review.querySelector("button").onclick = () => showList(trigger);
+    table.hidden = note.hidden = status.hidden = true;
+    review.hidden = false;
+    dialog.classList.add("reviewing-student");
+    title.textContent = student.name;
+    turns.textContent = "Loading today’s questions…";
+    title.focus();
+    dialog.scrollTop = 0;
+    const valid = () => current === generation && dialog.open && !signal.aborted;
+    async function read() {
+      try {
+        const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant});
+        if (!valid()) return;
+        if (data.day !== day) return showList(trigger);
+        const exchanges = data.exchanges;
+        const summary = document.createElement("p");
+        summary.className = "muted";
+        summary.textContent = exchanges.length ? `${exchanges.length} question${exchanges.length === 1 ? "" : "s"} today · Oldest first · Local times` : "No questions available today.";
+        const cards = exchanges.map((r,i)=>{
+          const card = document.createElement("article");
+          const pending = r.status === "pending";
+          card.innerHTML = `<small>Question ${i+1} · ${esc(questionTime.format(new Date(r.at)))}</small>
+            <h4 dir="auto">${esc(r.question)}</h4>
+            ${r.studentRemoved ? '<p class="muted">Removed or superseded in the student’s chat.</p>' : ""}
+            <strong>Tutor answer</strong>
+            <div dir="auto">${r.answer ? prose(r.answer) : pending ? "The tutor is preparing an answer." : "No answer was delivered."}</div>
+            ${r.example ? "<strong>Practice example</strong>"+prose(r.example) : ""}`;
+          return card;
+        });
+        turns.replaceChildren(summary,...cards);
+        timer = setTimeout(read,exchanges.some(r=>r.status==="pending") ? 10000 : 60000);
+      } catch {
+        if (valid()) turns.textContent = "These questions are unavailable. Go back to refresh the student list.";
+      }
+    }
+    await read();
+  }
   function dispose() {
     clearTimeout(timer);
     signal.removeEventListener("abort",dispose);
@@ -324,10 +385,12 @@ function showDailyParticipants(m, signal) {
   document.body.append(dialog);
   dialog.showModal();
   async function load() {
+    const current = ++generation;
+    const focused = document.activeElement?.dataset.participant;
     let delay = 60000;
     try {
       const {students,total,day} = await api("dailyParticipants",{module:m.id});
-      if (!dialog.open || signal.aborted) return;
+      if (!dialog.open || signal.aborted || current !== generation) return;
       const n = students.length;
       const complete = students.reduce((sum,row)=>sum+row.questions,0) === total;
       status.textContent = !complete ? "Some earlier questions have no participation details."
@@ -336,14 +399,21 @@ function showDailyParticipants(m, signal) {
       body.replaceChildren();
       for (const student of students) {
         const row = body.insertRow();
-        row.insertCell().textContent = student.name;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "student-link";
+        button.textContent = student.name;
+        button.dataset.participant = student.participant;
+        button.onclick = () => showExchanges(student,button,day);
+        row.insertCell().append(button);
+        if (focused && focused === student.participant) button.focus({preventScroll:true});
         row.insertCell().textContent = student.questions.toLocaleString("en-IE");
       }
       table.hidden = !n;
-      note.textContent = "Includes student questions across all chats. Resets at midnight UTC.";
+      note.textContent = "Select a name to review today’s questions and answers across all chats. Resets at midnight UTC.";
       delay = Math.min(delay,Math.max(5000,Date.parse(day+"T00:00:00Z")+86400500-Date.now()));
     } catch {
-      if (!dialog.open || signal.aborted) return;
+      if (!dialog.open || signal.aborted || current !== generation) return;
       table.hidden = true;
       body.replaceChildren();
       status.textContent = "Could not load student participation. Close and reopen to retry.";
@@ -2449,7 +2519,7 @@ function messageMarkup(r) {
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>Module instructors, authorised collaborators and platform administrators can see your Google display name and how many questions you asked today. The list resets at midnight UTC.</p><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Download my conversations (CSV)</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>Module instructors, authorised collaborators and platform administrators can see your Google display name, today’s question count and the questions and answers associated with your name. The list resets at midnight UTC.</p><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Download my conversations (CSV)</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));
