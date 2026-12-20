@@ -1013,7 +1013,8 @@ function historyMarkup() {
     const pin = c.temporary ? "" : `<button class="history-icon" data-pin-chat="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${action}" aria-label="${action}: ${esc(c.title)}">${menuIcon("pin")}</button>`;
     return `<div class="history-row chat-row">
       ${c.pinned ? pin : ""}
-      <button data-conversation="${esc(c.id)}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks({...c,pinned:false})}${esc(c.title)}</button>
+      ${working || c.temporary ? "" : '<span class="chat-grip" aria-hidden="true">⠿</span>'}
+      <button data-conversation="${esc(c.id)}" draggable="${!working && !c.temporary}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks({...c,pinned:false})}${esc(c.title)}</button>
       ${working ? '<span role="status" aria-label="Working" title="Working" class="chat-working"></span>' : ""}
       ${c.temporary ? "" : `${c.pinned ? "" : pin}
       <button class="history-icon" data-remove-chat="${esc(c.id)}" title="Delete chat" aria-label="Delete chat: ${esc(c.title)}" ${working ? "disabled" : ""}>${menuIcon("delete")}</button>
@@ -1036,7 +1037,7 @@ function historyMarkup() {
   function branch(t) {
     const chats = byTopic.get(t.id), count = state.expanded.get(t.id) || 0;
     const nested = children.get(t.id) || [];
-    return `<div class="topic"><div class="history-row">
+    return `<div class="topic"><div class="history-row" data-drop-topic="${esc(t.id)}">
       <button data-toggle-topic="${esc(t.id)}" aria-expanded="${!!count}"><span aria-hidden="true">${count ? "▾" : "▸"}</span> ${marks(t)}${esc(t.name)}</button>
       ${options(t.name)}
       <button class="history-icon" data-new-topic-chat="${esc(t.id)}" aria-label="New chat in ${esc(t.name)}" title="New chat in this topic">＋</button></div>
@@ -1045,7 +1046,7 @@ function historyMarkup() {
   }
   return `<div class="history-row"><h3>Topics</h3><button id="create-topic" title="Create topic" aria-label="Create topic" class="history-icon">＋</button></div>
     ${(children.get(null) || []).map(branch).join("")}
-    <hr class="history-divider"><h3>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
+    <hr class="history-divider"><h3 data-recent>Recent conversations</h3>${other.map(row).join("") || "<small>No conversations yet.</small>"}`;
 }
 
 function showHistoryMenu(anchor, point, item, destinations, perform) {
@@ -1113,6 +1114,117 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
   menu.showPopover();
   main();
 }
+function bindChatDrag(history, current, moveChat) {
+  const { signal } = sidebarEvents;
+  let source, target, pointer, ghost, frame, lastY;
+  const scroller = () => history.closest(".conversation-drawer") || history;
+  function scroll() {
+    const panel = scroller();
+    const rect = panel.getBoundingClientRect();
+    const dy = lastY < rect.top + 34 ? -7 : lastY > rect.bottom - 34 ? 7 : 0;
+    if (dy && source) {
+      panel.scrollTop += dy;
+      frame = requestAnimationFrame(scroll);
+    } else frame = null;
+  }
+  function begin(button) {
+    if (!current() || !button || source) return false;
+    const chat = state.conversations.find(c => c.id === button.dataset.conversation);
+    if (!chat || workingChats.has(chat.id) || chat.moving) return false;
+    source = chat;
+    button.closest(".chat-row").classList.add("drag-source");
+    history.classList.add("moving-chat");
+    return true;
+  }
+  function hover(node, y) {
+    const topic = node?.closest(".topic");
+    const row = topic?.querySelector(":scope > .history-row") ||
+      (node?.closest("[data-recent],.chat-row") && history.querySelector("[data-recent]"));
+    const next = row && history.contains(row) && (row.dataset.dropTopic || null) !== (source.topic || null) ? row : null;
+    if (target !== next) {
+      target?.classList.remove("chat-drop");
+      target = next;
+      target?.classList.add("chat-drop");
+    }
+    lastY = y;
+    if (!frame) frame = requestAnimationFrame(scroll);
+    return !!target;
+  }
+  function clear() {
+    cancelAnimationFrame(frame);
+    history.classList.remove("moving-chat");
+    history.querySelector(".drag-source")?.classList.remove("drag-source");
+    target?.classList.remove("chat-drop");
+    ghost?.remove();
+    source = target = pointer = ghost = frame = null;
+  }
+  function finish() {
+    const chat = source, row = target;
+    clear();
+    if (!chat || !row?.isConnected || !current()) return;
+    const topic = row.dataset.dropTopic || null;
+    run(async () => {
+      await moveChat(chat,topic);
+      if (!current()) return;
+      history.querySelector('[data-conversation="'+CSS.escape(chat.id)+'"]')?.scrollIntoView({block:"nearest"});
+      notify("Moved to " + (state.topics.find(t => t.id === topic)?.name || "Recent conversations") + ".");
+    });
+  }
+  history.ondragstart = e => {
+    if (!begin(e.target.closest('[data-conversation][draggable="true"]'))) return e.preventDefault();
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-module-tutor-chat","move");
+  };
+  history.ondragover = e => {
+    if (!source || pointer != null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = hover(e.target,e.clientY) ? "move" : "none";
+  };
+  history.ondragleave = e => {
+    if (source && !history.contains(e.relatedTarget)) {
+      cancelAnimationFrame(frame);
+      frame = null;
+      target?.classList.remove("chat-drop");
+      target = null;
+    }
+  };
+  history.ondrop = e => {
+    if (!source || pointer != null) return;
+    e.preventDefault();
+    hover(e.target,e.clientY);
+    finish();
+  };
+  history.ondragend = clear;
+  // Only the handle captures touch gestures. Swiping the title still scrolls.
+  history.onpointerdown = e => {
+    const handle = e.target.closest(".chat-grip");
+    if (!handle || e.button !== 0 || !begin(handle.closest(".chat-row").querySelector("[data-conversation]"))) return;
+    e.preventDefault();
+    pointer = e.pointerId;
+    handle.setPointerCapture(pointer);
+    ghost = document.createElement("span");
+    ghost.className = "chat-ghost";
+    ghost.textContent = source.title;
+    (history.closest("dialog") || history).append(ghost);
+    ghost.hidden = true;
+  };
+  history.onpointermove = e => {
+    if (pointer !== e.pointerId) return;
+    ghost.hidden = false;
+    ghost.style.left = Math.max(6,Math.min(innerWidth - ghost.offsetWidth - 6, e.clientX - 30)) + "px";
+    ghost.style.top = Math.max(0,e.clientY - 48) + "px";
+    hover(document.elementFromPoint(e.clientX,e.clientY),e.clientY);
+  };
+  history.onpointerup = e => {
+    if (pointer !== e.pointerId) return;
+    hover(document.elementFromPoint(e.clientX,e.clientY),e.clientY);
+    finish();
+  };
+  history.onlostpointercapture = history.onpointercancel = e => { if (pointer === e.pointerId) clear(); };
+  signal.addEventListener("abort",clear,{once:true});
+  window.addEventListener("blur",clear,{signal});
+}
+
 function bindHistory(m, preview, current) {
   let historySelection = 0;
   const history = $(".history");
@@ -1181,8 +1293,12 @@ function bindHistory(m, preview, current) {
       id = byId(id)?.parent;
     }
   }
+  bindChatDrag(history,current,moveChat);
   async function moveChat(c,topic) {
-    await api("moveConversation",{...scope,conversation:c.id,topic});
+    if (c.moving) throw Error("A move is already in progress.");
+    c.moving = true;
+    try { await api("moveConversation",{...scope,conversation:c.id,topic}); }
+    finally { delete c.moving; }
     if (!current()) return;
     c.topic = topic;
     if (c.id === state.conversation) {

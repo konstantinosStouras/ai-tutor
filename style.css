@@ -1210,3 +1210,27 @@ html:has(.conversation-drawer[open]) { overflow:hidden; }
   .chat-shell .composer textarea { height:48px; }
   .composer-dock { padding-top:4px; }
 }
+
+.chat-row [data-conversation][draggable=true] { cursor:grab; }
+.history .drag-source { opacity:.5; }
+.history.moving-chat :is([data-drop-topic],[data-recent]) {
+  border-radius:8px;
+  box-shadow:inset 0 0 0 1px #e4c07866;
+}
+.history.moving-chat .chat-drop:is([data-drop-topic],[data-recent]) {
+  background:#325942;
+  box-shadow:inset 0 0 0 2px #e4c078;
+  color:#fff;
+}
+.chat-grip { display:none; }
+@media (any-pointer:coarse) {
+  .chat-grip {
+    display:grid; place-items:center; flex:0 0 30px; min-height:44px;
+    touch-action:none; user-select:none; color:#c3d6c9; cursor:grab; font-size:19px;
+  }
+}
+.chat-ghost {
+  position:fixed; z-index:20; pointer-events:none; max-width:min(240px,85vw);
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:8px 12px;
+  border-radius:8px; background:#fffdf7; color:#103626; box-shadow:0 3px 14px #0004;
+}
