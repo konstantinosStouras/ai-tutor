@@ -1,5 +1,5 @@
 import { prose } from "./prose.js?v=20261219f1";
-import { reportPage, inbox } from "./reports.js?v=20261219f1";
+import { reportPage, inbox } from "./reports.js?v=20261220shots1";
 import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261219f1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
@@ -1770,7 +1770,8 @@ async function render() {
       state.reportReturn={conversation:chatId,request:requestId};
     }
     Object.assign(state,{conversation:chatId,chatModule:m.id,preview,messages:rows});
-    const show=()=>reportPage({m,preview,record,email:state.user.email,back,shell,run,
+    const show=()=>reportPage({m,preview,record,email:state.user.email,name:state.user.name,back,shell,run,
+      loadShots:()=>api("reportScreenshots",{module:m.id,conversation:chatId,request:requestId}),
       submit:async data=>{
         const report=await api("reportIssue",{module:m.id,conversation:chatId,request:requestId,...data});
         if (seq!==renderSequence) return;
