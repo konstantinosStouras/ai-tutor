@@ -871,7 +871,7 @@ function composer(paused) {
       </button>
       <button type="submit" class="primary" aria-label="${send}" title="${send} · Enter" ${disabled}>↑</button>
     </div>
-  </form><p id="voice-status" role="status"></p></div>`;
+  </form><p id="question-balance" role="status" aria-atomic="true">Checking daily allowance…</p><p id="voice-status" role="status"></p></div>`;
 }
 
 function bindAttachments() {
@@ -1256,6 +1256,39 @@ function bindHistory(m, preview, current) {
 
 }
 
+function bindQuestionBalance(module, preview, signal) {
+  const line = $("#question-balance");
+  let timer, sequence = 0;
+  async function refresh() {
+    clearTimeout(timer);
+    const turn = ++sequence;
+    if (signal.aborted || document.hidden) return;
+    try {
+      const {remaining, personalLimit, shared, resetsAt} = await api("questionBalance",{module,preview});
+      if (signal.aborted || turn !== sequence) return;
+      const label = remaining === 1 ? "question" : "questions";
+      const reset = new Date(resetsAt).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit",timeZoneName:"short"});
+      line.textContent = shared
+        ? `${remaining} ${label} left for the whole module today`
+        : `${remaining} of ${personalLimit} questions left today`;
+      line.dataset.low = String(remaining <= 5);
+      if (remaining <= 5 || shared) line.textContent += " · Resets at " + reset;
+      line.title = "Daily reset at " + reset;
+      timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
+    } catch {
+      if (signal.aborted || turn !== sequence) return;
+      line.textContent = "Question balance temporarily unavailable";
+      line.removeAttribute("title");
+      timer = setTimeout(refresh,60000);
+    }
+  }
+  signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
+  document.addEventListener("visibilitychange",refresh,{signal});
+  window.addEventListener("focus",refresh,{signal});
+  refresh();
+  return refresh;
+}
+
 async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
@@ -1315,6 +1348,7 @@ async function chat(m, preview = false, recent = null) {
   );
   bindAttachments();
   const { signal } = sidebarEvents;
+  const refreshBalance = bindQuestionBalance(m.id, preview, signal);
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
   let recording = null, sending = false;
   box.addEventListener("keydown", e => {
@@ -1520,6 +1554,7 @@ async function chat(m, preview = false, recent = null) {
       } catch (error) {
         if (!current()) return;
         sending = false;
+        refreshBalance();
         box.value = question;
         if (welcome) messages.prepend(welcome);
         const code = error.code?.replace(/^functions\//, "");
