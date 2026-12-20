@@ -110,6 +110,13 @@ function bindConversationSidebar() {
   const shell = $(".chat-shell");
   const grip = $("#conversation-divider");
   const restore = $("#restore-history");
+  const shortcuts = document.createElement("div");
+  shortcuts.className = "student-shortcuts";
+  const account = document.createElement("button");
+  account.textContent = "Account";
+  account.setAttribute("aria-controls", "module-navigation");
+  restore.replaceWith(shortcuts);
+  shortcuts.append(restore, account);
   const desktop = matchMedia("(min-width: 1051px)");
   const panel = $("#module-navigation");
   const close = $("#collapse-history");
@@ -151,11 +158,16 @@ function bindConversationSidebar() {
     apply(0);
     restore.focus();
   }
-  restore.onclick = () => {
-    if (!desktop.matches) return drawer.showModal();
-    apply(expandedWidth);
-    grip.focus();
-  };
+  function showPanel(openAccount) {
+    const profile = panel.querySelector(".account details");
+    profile.open = openAccount;
+    if (desktop.matches) apply(expandedWidth);
+    else drawer.showModal();
+    if (openAccount) profile.querySelector("summary").focus();
+    else if (desktop.matches) grip.focus();
+  }
+  restore.onclick = () => showPanel(false);
+  account.onclick = () => showPanel(true);
   close.onclick = () => desktop.matches ? collapse() : drawer.close();
   grip.onpointerdown = event => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -1454,9 +1466,8 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
 function bindHistoryDrag(history, current, moveChat, moveTopic, groupFor) {
   const { signal } = sidebarEvents;
   let source, target, pointer, ghost, frame, lastY;
-  const scroller = () => history.closest(".conversation-drawer") || history;
   function scroll() {
-    const panel = scroller();
+    const panel = history;
     const rect = panel.getBoundingClientRect();
     const dy = lastY < rect.top + 34 ? -7 : lastY > rect.bottom - 34 ? 7 : 0;
     if (dy && source) {
