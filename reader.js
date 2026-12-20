@@ -129,11 +129,21 @@ function evidence(text, message, records) {
   for(const quote of quotes){
     if(candidates.some(c=>c.text.includes(quote)))continue;
     const start=text.indexOf(quote);
-    if(start>=offset && quote.length<=520)candidates.push(span(start,start+quote.length,score(quote)));
+    if(start>=offset && quote.length<=520){
+      const end=start+quote.length;
+      const closing=text[end]===")" && quote.split("(").length>quote.split(")").length;
+      candidates.push(span(start,end+Number(closing),score(quote)));
+    }
   }
+  // On a page explaining a rate, a repeated topic phrase can make the
+  // caption and introductory text outrank the actual condition. Prefer the
+  // sentence with the cited value and keep other independently cited facts.
+  const rateClaim=c=>[...c.text.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].some(m=>values.has(m[1]));
+  const anchoredRate=candidates.some(c=>rateClaim(c) && quotes.some(q=>c.text.includes(q)));
   const picked=[];
   for(const hit of candidates.sort((a,b)=>b.score-a.score)){
     if(picked.length===6)break;
+    if(anchoredRate && !hit.limit && !rateClaim(hit) && !quotes.some(q=>hit.text.includes(q)))continue;
     if(!hit.limit && hit.score<candidates[0].score*.5 && !quotes.some(q=>hit.text.includes(q)))continue;
     if(!picked.some(m=>hit.start<m.end && m.start<hit.end))picked.push(hit);
   }
@@ -170,7 +180,11 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
         continue;
       }
     }
-    const direct=readable(source.supportQuote);
+    let direct=readable(source.supportQuote);
+    // Word-based proof validation may omit trailing closing punctuation.
+    const pos=content.indexOf(direct);
+    if(pos>=0 && direct.includes("(") && direct.split("(").length>direct.split(")").length &&
+       content[pos+direct.length]===")")direct+=")";
     if(direct.length>=4 && content.includes(direct)){
       options.push({text:direct,score:1e4,index,visual:visual(source),
         prefix:!content.startsWith(direct),suffix:!content.endsWith(direct)});

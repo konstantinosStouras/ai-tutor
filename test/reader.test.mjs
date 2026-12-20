@@ -64,3 +64,9 @@ test("a definition does not light up unrelated slide bullets",()=>{
   const {marks}=render(text,"The bottleneck is the resource with minimum capacity.","The resource with minimum capacity");
   assert.deepEqual(marks,["The resource with minimum capacity"]);
 });
+
+test("do not highlight background and figure captions alongside a cited rate",()=>{
+  const claim="As utilization approaches 100 % , performance deteriorates at an increasing rate.";
+  const page="Waiting time depends on utilization and service variability. "+claim+" Impact of service variability on waiting time .";
+  assert.deepEqual(render(page,"With service variability waiting time rises at an increasing rate as utilization approaches 100%.","approaches 100 %").marks,[claim]);
+});
