@@ -683,8 +683,20 @@ async function admin(m, tab = "overview", reviewGroup) {
     ).join("")}</nav>
     <div class="topline"><h2>${heading}</h2>${rows.length ? `<button data-action="export" data-group="${group}">Export CSV</button>` : ""}</div>
     ${rows.length ? `<label>Filter conversations<input id="filter" placeholder="Search title or user ID"></label>
+    <div class="actions" style="align-items:center">
+      <label class="check" style="margin:0"><input type="checkbox" id="review-all">Select all</label>
+      <span class="muted" role="status" id="review-status"></span>
+      <button class="delete-tutor" id="review-delete" disabled>Delete selected</button>
+    </div>
+    <dialog class="delete-dialog" id="review-confirm" aria-labelledby="review-confirm-title">
+      <h2 id="review-confirm-title"></h2>
+      <p style="margin-top:12px"><strong>${esc(c.title)} · ${label}</strong></p>
+      <ul style="max-height:30vh;overflow:auto;overflow-wrap:anywhere"></ul>
+      <p>This removes the selected conversations and their review records for everyone. This cannot be undone.</p>
+      <div class="actions"><button data-cancel autofocus>Cancel</button><button class="delete-tutor" data-confirm>Delete permanently</button></div>
+    </dialog>
     <div id="review-list">${rows.map(c => `<article class="card review-row" style="margin:12px 0">
-      <strong>${esc(c.title)}</strong><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}</small></p>
+      <label class="check" style="margin:0"><input type="checkbox" value="${esc(c.id)}"><strong>${esc(c.title)}</strong></label><p><small>${esc(c.student)} · ${new Date(c.updatedAt).toLocaleString("en-GB")}</small></p>
       <button data-action="review" data-group="${group}" data-conversation="${c.id}">Inspect questions & evidence</button>
       <button class="delete-tutor" data-action="deleteReview" data-conversation="${c.id}">Delete conversation</button>
       <div id="review-${c.id}"></div></article>`).join("")}</div>` : `<div class="empty">No conversations in ${label} yet.</div>`}`;
@@ -809,17 +821,79 @@ async function admin(m, tab = "overview", reviewGroup) {
         }, e.submitter);
       };
   if (initialMaterials) bindMaterials(m.id, initialMaterials);
-  if ($("#filter"))
-    $("#filter").oninput = (e) => {
-      document
-        .querySelectorAll(".review-row")
-        .forEach(
-          (row) =>
-            (row.hidden = !row.textContent
-              .toLowerCase()
-              .includes(e.target.value.toLowerCase())),
-        );
+  if ($("#review-list")) bindReviewSelection(m.id, sequence);
+}
+
+function bindReviewSelection(module, sequence) {
+  const filter = $("#filter"), list = $("#review-list"), all = $("#review-all");
+  const remove = $("#review-delete"), status = $("#review-status");
+  const boxes = [...list.querySelectorAll("input[type=checkbox]")];
+  const visible = () => boxes.filter(box => !box.closest("article").hidden);
+  function update() {
+    const shown = visible(), count = shown.filter(box => box.checked).length;
+    all.disabled = !shown.length;
+    all.checked = count > 0 && count === shown.length;
+    all.indeterminate = count > 0 && count < shown.length;
+    remove.disabled = !count;
+    status.textContent = shown.length ? `${count} of ${shown.length} selected` : "No matching conversations";
+  }
+  filter.oninput = () => {
+    const term = filter.value.trim().toLowerCase();
+    for (const box of boxes) {
+      const row = box.closest("article");
+      row.hidden = !row.textContent.toLowerCase().includes(term);
+      if (row.hidden) box.checked = false;
+    }
+    update();
+  };
+  all.onchange = () => {
+    for (const box of visible()) box.checked = all.checked;
+    update();
+  };
+  list.onchange = update;
+  update();
+  remove.onclick = () => {
+    const selected = visible().filter(box => box.checked);
+    if (!selected.length) return;
+    const dialog = $("#review-confirm"), epoch = authEpoch;
+    const count = selected.length;
+    dialog.querySelector("h2").textContent = `Permanently delete ${count} conversation${count === 1 ? "" : "s"}?`;
+    dialog.querySelector("ul").replaceChildren(...selected.map(box => {
+      const item = document.createElement("li");
+      item.textContent = box.closest("article").querySelector("strong").textContent;
+      return item;
+    }));
+    dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
+    dialog.querySelector("[data-confirm]").onclick = () => {
+      dialog.close();
+      if (epoch !== authEpoch || sequence !== renderSequence) return;
+      remove.disabled = all.disabled = filter.disabled = true;
+      for (const control of list.querySelectorAll("input,button")) control.disabled = true;
+      run(async () => {
+        let completed = 0, deleted = 0;
+        const queue = selected.slice();
+        async function worker() {
+          while (queue.length && epoch === authEpoch) {
+            const conversation = queue.shift().value;
+            try {
+              await api("deleteConversation", {module, conversation, review:true});
+              if (state.conversation === conversation) state.chatModule = null;
+              deleted++;
+            } catch {
+              // Refresh from the server before reporting any unconfirmed deletions.
+            }
+            status.textContent = `Processed ${++completed} of ${count}`;
+          }
+        }
+        await Promise.all(Array.from({length:Math.min(count, 3)}, worker));
+        if (epoch !== authEpoch) return;
+        if (sequence === renderSequence) await render();
+        notify(deleted === count ? `${deleted} conversation${deleted === 1 ? "" : "s"} permanently deleted.`
+          : `Confirmed ${deleted} of ${count} deletions. Check the list before retrying.`);
+      });
     };
+    dialog.showModal();
+  };
 }
 
 function bindMaterials(moduleId, initial) {
