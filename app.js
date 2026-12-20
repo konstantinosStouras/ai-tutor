@@ -1799,14 +1799,18 @@ async function chat(m, preview = false, recent = null) {
   if (currentConversation) state.topic = currentConversation.topic || null;
   const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Preview questions are tracked separately and may incur provider charges. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<details class="chat-details"><summary>Conversation settings</summary><form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label></details>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">Explain a concept</button><button data-starter="Give me a hint">Give me a hint</button><button data-starter="Quiz me">Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused, preview)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p></section></div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Preview questions are tracked separately and may incur provider charges. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<details class="chat-details"><summary>Conversation settings</summary><form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label></details>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain the concept of " data-template>Explain a concept</button><button data-starter="Give me a hint about " data-template>Give me a hint</button><button data-starter="Quiz me on " data-template>Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused, preview)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p></section></div>`,
     m,
     true,
   );
   document.querySelectorAll("[data-starter]").forEach(
     (b) =>
       (b.onclick = () => {
-        $("#question").value = b.dataset.starter + ": ";
+        if (sending || state.pending || m.paused) return;
+        const draft = box.value.trim();
+        const topic = draft.replace(/^(?:Explain the concept of|Give me a hint about|Quiz me on)(?:\s+|$)/i, "");
+        if (!b.hasAttribute("data-template") && topic) return notify("Finish or clear your draft first.");
+        box.value = b.dataset.starter + (b.hasAttribute("data-template") ? topic : "");
         fitQuestion();
         $("#question").focus();
       }),
@@ -1927,6 +1931,10 @@ async function chat(m, preview = false, recent = null) {
       if (!current() || sending || m.paused || box.form.dataset.exhausted === "true") return;
       if (recording) throw Error("Stop recording before sending a question.");
       const question = state.pending?.question || box.value.trim();
+      if (/^(?:Explain the concept of|Give me a hint about|Quiz me on|Quiz me|Explain a concept|Give me a hint)[:?!.]*$/i.test(question) && !$("#student-file").files.length && !state.pending) {
+        box.focus();
+        throw Error("Add a topic or problem before sending.");
+      }
       if (!question || question.length > 4000) throw Error("Enter a question of 1 to 4,000 characters.");
       const request = state.pending?.request || crypto.randomUUID();
       let attachments = state.pending?.attachments || [];
