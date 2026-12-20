@@ -67,29 +67,38 @@ async function run(fn, button) {
     }
   }
 }
-const studentViewKey = "moduleTutor.studentView";
-let studentView = null;
+const studentViewKey = uid => "moduleTutor.studentView." + uid;
+let studentView = false;
+let managedModules = new Set();
 function switchView(moduleId) {
-  if (studentView) sessionStorage.removeItem(studentViewKey);
-  else sessionStorage.setItem(studentViewKey, JSON.stringify({ uid: state.user.uid, moduleId }));
+  const key = studentViewKey(state.user.uid);
+  if (studentView) localStorage.removeItem(key);
+  else localStorage.setItem(key, "on");
   const route = studentView ? "admin" : "t";
-  history.replaceState(null, "", tutorRoot + "#/" + route + "/" + moduleId);
+  const destination = moduleId && (!studentView || managedModules.has(moduleId))
+    ? tutorRoot + "#/" + route + "/" + moduleId : tutorRoot;
+  history.replaceState(null, "", destination);
   // Discard pending work and cached UI from the previous view.
   location.reload();
 }
+window.addEventListener("storage", event => {
+  if (state.user && event.key === studentViewKey(state.user.uid) &&
+      (studentView || state.user.instructor)) location.reload();
+});
 async function refresh() {
   const s = await api("session");
-  let saved;
-  try { saved = JSON.parse(sessionStorage.getItem(studentViewKey)); } catch {}
-  const module = s.modules.find(m => m.id === saved?.moduleId && m.manage && m.published);
-  studentView = saved?.uid === s.user.uid && module ? module.id : null;
+  managedModules = new Set(s.modules.filter(m => m.manage).map(m => m.id));
+  studentView = false;
+  try {
+    studentView = s.user.instructor && localStorage.getItem(studentViewKey(s.user.uid)) === "on";
+  } catch { /* Storage may be disabled in a private browser. */ }
   if (studentView) {
-    const { id, slug, published, paused, instructor } = module;
-    s.modules = [{ id, slug, published, paused, instructor, manage: false }];
+    s.modules = s.modules.filter(m => m.published).map(({ id, slug, published, paused, instructor }) =>
+      ({ id, slug, published, paused, instructor, manage: false }));
     s.user = { ...s.user, instructor: false, admin: false };
     s.connections = [];
     s.catalog = {};
-  } else if (saved) sessionStorage.removeItem(studentViewKey);
+  }
   Object.assign(state, s);
 }
 const cfg = (m) => m?.published || m?.draft || {};
@@ -219,12 +228,11 @@ function shell(content, selected = null, student = false) {
     ? state.modules.filter((m) => m.published)
     : state.modules;
   $("#app").innerHTML =
-    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div>${studentView ? '<button id="exit-student">Return to instructor view</button>' : selected?.manage && selected.published ? '<button id="view-student">View as Student</button>' : ""}<button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
+    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div>${studentView ? '<button id="exit-student">Return to instructor view</button>' : state.user.instructor ? '<button id="view-student">View as Student</button>' : ""}<button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
   if (student) bindConversationSidebar();
-  if ($("#view-student")) $("#view-student").onclick = () => switchView(selected.id);
-  if ($("#exit-student")) $("#exit-student").onclick = () => switchView(studentView);
+  if ($("#view-student")) $("#view-student").onclick = () => switchView(selected?.published ? selected.id : null);
+  if ($("#exit-student")) $("#exit-student").onclick = () => switchView(selected?.id);
   $("#signout").onclick = () => run(async () => {
-    if (studentView) sessionStorage.removeItem(studentViewKey);
     await authSDK.signOut(auth);
   });
   const select = $("#module-switch");
@@ -1985,7 +1993,7 @@ async function render() {
   const seq = ++renderSequence;
   const [kind, moduleId, tab, chatId, requestId] = location.hash.replace(/^#\//, "").split("/");
   const direct = /^\/ai-tutor\/([a-z0-9][a-z0-9_-]{0,63})\/?$/i.exec(location.pathname);
-  if (studentView && kind && (moduleId !== studentView ||
+  if (studentView && kind && (!state.modules.some(m => m.id === moduleId) ||
       !["t", "privacy", "feedback"].includes(kind) || tab === "preview")) {
     history.replaceState(null, "", tutorRoot);
     return dashboard();
