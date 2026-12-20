@@ -298,7 +298,7 @@ function confirmDeletion(m) {
   $("#app").append(dialog);
   dialog.showModal();
 }
-function showModuleUsage(moduleId, anchor, signal) {
+function showModuleUsage(m, anchor, signal) {
   const box = document.createElement("section");
   box.className = "module-usage";
   box.setAttribute("aria-label", "Module questions today");
@@ -306,11 +306,13 @@ function showModuleUsage(moduleId, anchor, signal) {
     <div class="usage-counts" role="status">Checking usage…</div>
     <progress hidden aria-label="Daily module questions used"></progress>
     <dl class="usage-breakdown" aria-label="Questions by source"></dl>
+    <div class="daily-participation" role="status"></div>
     <small></small>`;
   anchor.after(box);
   const counts = box.querySelector(".usage-counts");
   const bar = box.querySelector("progress");
   const detail = box.querySelector(".usage-breakdown");
+  const participation = box.querySelector(".daily-participation");
   const note = box.querySelector("small");
   const number = new Intl.NumberFormat("en-IE");
   let timer, sequence = 0;
@@ -320,7 +322,7 @@ function showModuleUsage(moduleId, anchor, signal) {
     if (signal.aborted || document.hidden) return;
     let delay = 60000;
     try {
-      const {used,limit,remaining,resetsAt,breakdown} = await api("moduleQuestionUsage",{module:moduleId});
+      const {used,limit,remaining,resetsAt,breakdown,uniqueStudents} = await api("moduleQuestionUsage",{module:m.id});
       if (signal.aborted || turn !== sequence) return;
       const label = number.format(used) + " of " + number.format(limit) + " used";
       counts.innerHTML = `<span>${label}</span><strong>${number.format(remaining)} left</strong>`;
@@ -347,6 +349,14 @@ function showModuleUsage(moduleId, anchor, signal) {
         row.append(label,count);
         return row;
       }));
+      if (Number.isInteger(uniqueStudents)) {
+        const size = m.classSize || m.studentCount;
+        const total = size ? " of " + number.format(size) : "";
+        const noun = (size || uniqueStudents) === 1 ? "student" : "students";
+        participation.textContent = number.format(uniqueStudents) + total + " " + noun + " asked a question today";
+      } else {
+        participation.textContent = "Student participation unavailable today";
+      }
       note.textContent = "Resets at " + reset;
       delay = Math.min(delay, Math.max(5000, resetsAt - Date.now() + 500));
     } catch {
@@ -354,6 +364,7 @@ function showModuleUsage(moduleId, anchor, signal) {
       counts.textContent = "Usage temporarily unavailable";
       bar.hidden = true;
       detail.replaceChildren();
+      participation.textContent = "";
       note.textContent = "Retrying in one minute";
     }
     timer = setTimeout(refreshUsage, delay);
@@ -395,7 +406,7 @@ function dashboard() {
     meta.className = "muted";
     meta.textContent = `${m.studentCount || 0} enrolled students`;
     card.insertBefore(meta, card.querySelector(".actions"));
-    showModuleUsage(m.id, meta, sidebarEvents.signal);
+    showModuleUsage(m, meta, sidebarEvents.signal);
     if (state.user.admin || m.owner === state.user.uid) {
       const button = document.createElement("button");
       button.className = "delete-tutor";
