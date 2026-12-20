@@ -307,14 +307,15 @@ function showModuleUsage(m, anchor, signal) {
     <div class="usage-counts" role="status">Checking usage…</div>
     <progress hidden aria-label="Daily module questions used"></progress>
     <dl class="usage-breakdown" aria-label="Questions by source"></dl>
-    <div class="usage-previews"></div>
+    <div class="usage-previews" hidden><strong>Instructor questions outside quotas</strong>
+      <div class="usage-student-view"></div><div class="usage-draft"></div></div>
     <div class="daily-participation" role="status"></div>
     <small></small>`;
   anchor.after(box);
   const counts = box.querySelector(".usage-counts");
   const bar = box.querySelector("progress");
   const detail = box.querySelector(".usage-breakdown");
-  const previews = box.querySelector(".usage-previews");
+  const instructorUsage = box.querySelector(".usage-previews");
   const participation = box.querySelector(".daily-participation");
   const note = box.querySelector("small");
   const number = new Intl.NumberFormat("en-IE");
@@ -338,8 +339,9 @@ function showModuleUsage(m, anchor, signal) {
         hour:"2-digit", minute:"2-digit", timeZoneName:"short"
       });
       const parts = [["Students", breakdown.students]];
-      previews.textContent = "Instructor previews: " + number.format(breakdown.previews) + " (excluded from quotas)";
-      if (breakdown.instructors) parts.push(["Instructors in student view", breakdown.instructors]);
+      instructorUsage.hidden = false;
+      instructorUsage.querySelector(".usage-student-view").textContent = "View as Student: " + number.format(breakdown.instructors);
+      instructorUsage.querySelector(".usage-draft").textContent = "Draft previews: " + number.format(breakdown.previews);
       if (breakdown.unclassified) parts.push(["Unclassified", breakdown.unclassified]);
       detail.replaceChildren(...parts.map(([name,value]) => {
         const row = document.createElement("div");
@@ -362,7 +364,7 @@ function showModuleUsage(m, anchor, signal) {
       delay = Math.min(delay, Math.max(5000, resetsAt - Date.now() + 500));
     } catch {
       if (signal.aborted || turn !== sequence) return;
-      previews.textContent = "";
+      instructorUsage.hidden = true;
       counts.textContent = "Usage temporarily unavailable";
       bar.hidden = true;
       detail.replaceChildren();
@@ -558,7 +560,7 @@ async function admin(m, tab = "overview") {
       .map(([k, v]) => `<div class="metric"><strong>${v}</strong>${k}</div>`)
       .join(
         "",
-      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p><h3>Instructor previews today</h3><p>${Number(a.todayPreviews || 0).toLocaleString("en-IE")} preview questions across all instructors. These are excluded from both daily quotas and the totals above.</p><h3>Questions over time</h3><table><tbody>${
+      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p><h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p><h3>Questions over time</h3><table><tbody>${
       Object.entries(a.days)
         .map(([day, count]) => `<tr><td>${day}</td><td>${count}</td></tr>`)
         .join("") || "<tr><td>No activity yet.</td></tr>"
@@ -1716,12 +1718,20 @@ function bindQuestionBalance(module, preview, signal) {
     const turn = ++sequence;
     if (signal.aborted || document.hidden) return;
     try {
-      const {remaining, personalLimit, shared, resetsAt, previewCount} = await api("questionBalance",{module,preview});
+      const {remaining, personalLimit, shared, resetsAt, previewCount, instructorCount} = await api("questionBalance",{module,preview});
       if (signal.aborted || turn !== sequence) return;
       const reset = new Date(resetsAt).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit",timeZoneName:"short"});
-      if (preview) {
-        line.textContent = "Your preview questions today: " + previewCount.toLocaleString("en-IE") +
+      const exempt = preview || Number.isInteger(instructorCount);
+      const form = line.closest("form");
+      const exhausted = !exempt && remaining <= 0;
+      form.dataset.exhausted = String(exhausted);
+      const send = form.querySelector("[type=submit]");
+      send.disabled = exhausted || $("#question").disabled || form.dataset.busy === "true";
+      if (exempt) {
+        const name = preview ? "Your preview questions today" : "Your View as Student questions today";
+        line.textContent = name + ": " + (preview ? previewCount : instructorCount).toLocaleString("en-IE") +
           " · Excluded from personal and module quotas";
+        line.dataset.level = "normal";
         line.title = "Daily reset at " + reset;
         timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
         return;
@@ -1731,10 +1741,6 @@ function bindQuestionBalance(module, preview, signal) {
         ? `${remaining} ${label} left for the whole module today`
         : `${remaining} of ${personalLimit} questions left today`;
       line.dataset.level = remaining <= 3 ? "critical" : remaining <= 10 ? "low" : "normal";
-      const form = line.closest("form");
-      form.dataset.exhausted = String(remaining <= 0);
-      const send = form.querySelector("[type=submit]");
-      send.disabled = remaining <= 0 || $("#question").disabled || form.dataset.busy === "true";
       if (remaining <= 5 || shared) line.textContent += " · Resets at " + reset;
       line.title = "Daily reset at " + reset;
       timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
