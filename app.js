@@ -1,3 +1,4 @@
+import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
 import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261219f1";
@@ -211,7 +212,7 @@ function sourceChips(r, reviewConversation) {
 function answerSources(answer) {
   if (!answer?.sources?.length) return "";
   const sources=groups(answer.sources);
-  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources <span>${sources.length}</span><button type="button" class="close-sources" aria-label="Close sources" title="Close sources">×</button></h2>${sources.map((group,i)=>{
+  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources <span>${sources.length}</span><button type="button" class="pin-source" aria-label="Pin sources" title="Keep sources open for follow-up questions" aria-pressed="${pinnedSource===answer.id}">${menuIcon("pin")}</button><button type="button" class="close-sources" aria-label="Close sources" title="Close sources">×</button></h2>${sources.map((group,i)=>{
     const s=group[0], best=excerpts(group,answer,1)[0];
     return `<button class="source-card" data-source="${esc(JSON.stringify(group.map(x=>x.id)))}" data-request="${esc(answer.id)}" aria-haspopup="dialog">
       <span class="source-meta"><span class="source-num">${i+1}</span>${sourceType(s)}<span aria-hidden="true">·</span>${citationLabel(s)}</span>
@@ -228,8 +229,11 @@ function shell(content, selected = null, student = false) {
     ? state.modules.filter((m) => m.published)
     : state.modules;
   $("#app").innerHTML =
-    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div>${studentView ? '<button id="exit-student">Return to instructor view</button>' : state.user.instructor ? '<button id="view-student">View as Student</button>' : ""}<button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
-  if (student) bindConversationSidebar();
+    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">${student ? menuIcon("book") : ""}Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div>${studentView ? '<button id="exit-student">Return to instructor view</button>' : state.user.instructor ? '<button id="view-student">View as Student</button>' : ""}<button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
+  if (student) {
+    appearance($(".chat-shell"), state.user.uid, menuIcon, "#/privacy/"+selected.id+(state.preview?"/preview":""));
+    bindConversationSidebar();
+  }
   if ($("#view-student")) $("#view-student").onclick = () => switchView(selected?.published ? selected.id : null);
   if ($("#exit-student")) $("#exit-student").onclick = () => switchView(selected?.id);
   $("#signout").onclick = () => run(async () => {
@@ -926,7 +930,7 @@ async function downloadExport(module, review = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-let sourceSequence=0;
+let sourceSequence=0, pinnedSource=null;
 async function showSource(module, conversation, request, source, review = false, reviewMessage = null) {
   const route=renderSequence, view=chatGeneration, turn=++sourceSequence;
   const message=reviewMessage || state.messages.find(r=>r.id===request) || {};
@@ -959,7 +963,7 @@ function composer(paused) {
   const disabled = paused ? "disabled" : "";
   const send = state.editing ? "Save & regenerate" : "Send question";
   return `<div class="composer-dock"><form id="ask" class="composer">
-    <textarea id="question" rows="2" maxlength="4000" required aria-label="Ask about your module" placeholder="Ask about your module…" ${disabled}></textarea>
+    <textarea id="question" rows="2" maxlength="4000" required aria-label="Ask about your module" placeholder="${state.messages.length ? "Ask a follow-up question…" : "Ask about your module…"}" ${disabled}></textarea>
     <div class="composer-tools">
       <button id="add-file" type="button" aria-expanded="false" aria-controls="file-options" aria-label="Add attachment" title="Add attachment" ${disabled}>+</button>
       <div id="file-options" hidden>
@@ -969,12 +973,13 @@ function composer(paused) {
       <input id="student-file" hidden type="file" accept=".pdf,.docx,.pptx,.txt,.md,.png,.jpg,.jpeg">
       <input id="voice-file" hidden type="file" accept="audio/webm,audio/mp4,audio/ogg,audio/wav,audio/mpeg">
       <button id="remove-file" type="button" hidden title="Remove attachment"></button>
+      <p id="question-balance" role="status" aria-atomic="true">Checking daily allowance…</p>
       <button id="dictate" type="button" aria-label="Speak your question" title="Speak your question" aria-pressed="false" ${disabled}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
       </button>
       <button type="submit" class="primary" aria-label="${send}" title="${send} · Enter" ${disabled}>↑</button>
     </div>
-  </form><p id="question-balance" role="status" aria-atomic="true">Checking daily allowance…</p><p id="voice-status" role="status"></p></div>`;
+  </form><p id="voice-status" role="status"></p></div>`;
 }
 
 function bindAttachments() {
@@ -1070,6 +1075,14 @@ let chatGeneration = 0;
 let preparedChat;
 const pinnedFirst = (a,b) => Number(!!b.pinned) - Number(!!a.pinned);
 const menuIcons = {
+  book:"M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15",
+  settings:"M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z",
+  shield:"M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6",
+  help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3l-1 1v1m0 3v.2",
+  export:"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+  copy:"M8 8h13v13H8zM4 16H3V3h13v1",
+  flag:"M5 22V4q4-3 8 0t8 0v10q-4 3-8 0t-8 0",
+  like:"M3 10h4v11H3zM7 11l5-9q4 0 2 7h6q2 0 1 4l-2 8H7",
   pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4zM12 15v7",
   rename:"m4 16 13-13 4 4-13 13-5 1zM14 6l4 4",
   read:"M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
@@ -1078,22 +1091,24 @@ const menuIcons = {
 };
 const menuIcon = key => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${menuIcons[key]}"/></svg>`;
 const workingChats = new Map();
+function shortTitle(title) {
+  if (title.length <= 36) return title;
+  const topic = title.replace(/^(?:please |can you |could you )*(?:explain (?:how |why )?|what (?:is|are) |tell me about |give me an example of )/i,"").replace(/[?!.]+$/,"");
+  const text = topic.charAt(0).toUpperCase()+topic.slice(1);
+  return text.length > 40 ? text.slice(0,40).replace(/\s+\S*$/,"")+"…" : text;
+}
 function historyMarkup() {
   const marks = item => (item.pinned ? '<span class="pin-mark" title="Pinned">'+menuIcon("pin")+'</span>' : "") +
     (item.unread ? '<span class="unread-dot" role="img" aria-label="Unread"></span>' : "");
   const options = label => `<button class="history-icon history-options" title="More options" aria-haspopup="menu" aria-label="Options for ${esc(label)}">•••</button>`;
   const row = c => {
-    const action = c.pinned ? "Unpin chat" : "Pin chat";
     const working = workingChats.has(c.id);
-    const pin = c.temporary ? "" : `<button class="history-icon" data-pin-chat="${esc(c.id)}" aria-pressed="${!!c.pinned}" title="${action}" aria-label="${action}: ${esc(c.title)}">${menuIcon("pin")}</button>`;
     return `<div class="history-row chat-row">
-      ${c.pinned ? pin : ""}
+
       ${working || c.temporary ? "" : '<span class="chat-grip" aria-hidden="true">⠿</span>'}
-      <button data-conversation="${esc(c.id)}" draggable="${!working && !c.temporary}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks({...c,pinned:false})}${esc(c.title)}</button>
+      <button data-conversation="${esc(c.id)}" draggable="${!working && !c.temporary}" title="${esc(c.title)}" class="${c.id === state.conversation ? "active" : ""}" ${working ? "disabled" : ""}>${marks(c)}${esc(shortTitle(c.title))}</button>
       ${working ? '<span role="status" aria-label="Working" title="Working" class="chat-working"></span>' : ""}
-      ${c.temporary ? "" : `${c.pinned ? "" : pin}
-      <button class="history-icon" data-remove-chat="${esc(c.id)}" title="Delete chat" aria-label="Delete chat: ${esc(c.title)}" ${working ? "disabled" : ""}>${menuIcon("delete")}</button>
-      ${options(c.title)}`}
+      ${c.temporary ? "" : options(c.title)}
     </div>`;
   };
   const byTopic = new Map(state.topics.map(t => [t.id, []]));
@@ -1166,7 +1181,8 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
     option(item.unread ? "Mark as read" : "Mark as unread","read");
     option("Move to topic","move");
     menu.append(document.createElement("hr"));
-    option("Delete","delete");
+    if (!item.name) option("Export conversation","export");
+    option(item.name ? "Delete" : "Remove from history","delete");
     position();
   }
   menu.onkeydown = event => {
@@ -1186,7 +1202,7 @@ function showHistoryMenu(anchor, point, item, destinations, perform) {
       queueMicrotask(() => menu.remove());
     }
   };
-  (anchor.closest("dialog") || $("#app")).append(menu);
+  (anchor.closest("dialog") || $(".chat-shell")).append(menu);
   menu.showPopover();
   main();
 }
@@ -1338,28 +1354,19 @@ function bindHistory(m, preview, current) {
   $("#new-conversation").onclick = () => run(() => start(null));
   async function remove(id) {
     const c = state.conversations.find(item => item.id === id);
-    if (workingChats.has(id) || !c || !confirm('Delete “' + c.title + '” from your history? Instructor review records remain until expiry or erasure.')) return;
+    if (workingChats.has(id) || !c || !confirm('Remove “' + c.title + '” from your history? Instructor review records remain until expiry or erasure.')) return;
     await api("deleteConversation", {module:m.id, conversation:id});
     if (!current()) return;
     state.conversations = state.conversations.filter(item => item.id !== id);
     if (id === state.conversation) await start(null);
     else paint();
   }
-  $("#hide").onclick = () => run(() => remove(state.conversation));
+
   history.onclick = event => {
     const b = event.target.closest("button");
     if (!b || !current()) return;
     const {toggleTopic, moreTopic, newTopicChat, conversation} = b.dataset;
     run(async () => {
-      if (b.dataset.removeChat) return remove(b.dataset.removeChat);
-      if (b.dataset.pinChat) {
-        const item = state.conversations.find(c=>c.id === b.dataset.pinChat);
-        await update(item,"pinned",!item.pinned);
-        if (!current()) return;
-        paint();
-        history.querySelector(`[data-pin-chat="${CSS.escape(item.id)}"]`)?.focus();
-        return;
-      }
       if (b.matches(".history-options")) return openMenu(b.closest(".history-row"));
       if (b.id === "create-topic") return createTopic();
       if (toggleTopic) {
@@ -1464,6 +1471,11 @@ function bindHistory(m, preview, current) {
     destinations.push({id:"",name:"＋ New topic"});
     showHistoryMenu(anchor,point,item,destinations,async (key,value) => {
       if (!current()) return;
+      if (key === "export") {
+        const rows = await api("messages", {module:m.id,conversation:item.id,preview});
+        if (current()) exportChat(rows,item.id);
+        return;
+      }
       if (key === "delete") {
         if (!isTopic) return remove(item.id);
         if (!confirm('Delete “'+item.name+'”? Its chats will move to Recent conversations and its subtopics will move to the top level.')) return;
@@ -1532,7 +1544,11 @@ function bindQuestionBalance(module, preview, signal) {
       line.textContent = shared
         ? `${remaining} ${label} left for the whole module today`
         : `${remaining} of ${personalLimit} questions left today`;
-      line.dataset.low = String(remaining <= 5);
+      line.dataset.level = remaining <= 3 ? "critical" : remaining <= 10 ? "low" : "normal";
+      const form = line.closest("form");
+      form.dataset.exhausted = String(remaining <= 0);
+      const send = form.querySelector("[type=submit]");
+      send.disabled = remaining <= 0 || $("#question").disabled || form.dataset.busy === "true";
       if (remaining <= 5 || shared) line.textContent += " · Resets at " + reset;
       line.title = "Daily reset at " + reset;
       timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
@@ -1560,6 +1576,7 @@ async function chat(m, preview = false, recent = null) {
     state.topic = null;
     state.topics = [];
     state.expanded = new Map();
+    pinnedSource=null;
     state.chatModule = m.id;
     state.preview = preview;
     state.pending = null;
@@ -1596,7 +1613,7 @@ async function chat(m, preview = false, recent = null) {
   if (currentConversation) state.topic = currentConversation.topic || null;
   const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section></div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<details class="chat-details"><summary>Conversation settings</summary><form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label></details>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">Explain a concept</button><button data-starter="Give me a hint">Give me a hint</button><button data-starter="Quiz me">Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p></section></div>`,
     m,
     true,
   );
@@ -1604,6 +1621,7 @@ async function chat(m, preview = false, recent = null) {
     (b) =>
       (b.onclick = () => {
         $("#question").value = b.dataset.starter + ": ";
+        fitQuestion();
         $("#question").focus();
       }),
   );
@@ -1611,6 +1629,13 @@ async function chat(m, preview = false, recent = null) {
   const { signal } = sidebarEvents;
   const refreshBalance = bindQuestionBalance(m.id, preview, signal);
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
+  function fitQuestion() {
+    box.style.height = "auto";
+    box.style.height = box.scrollHeight + "px";
+  }
+  box.addEventListener("input", fitQuestion);
+  window.addEventListener("resize", fitQuestion, {signal});
+  requestAnimationFrame(fitQuestion);
   let recording = null, sending = false;
   box.addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 ||
@@ -1649,7 +1674,7 @@ async function chat(m, preview = false, recent = null) {
       if (!current() || box.readOnly) return;
       const result = await api("transcribe", { module: m.id, preview, mime, audio });
       if (!current() || box.readOnly) return;
-      box.value = (box.value + " " + result.text).trim(); box.focus();
+      box.value = (box.value + " " + result.text).trim(); fitQuestion(); box.focus();
       status.textContent = "Review or edit your transcript, then send.";
     } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
     finally { e.target.value = ""; }
@@ -1693,7 +1718,7 @@ async function chat(m, preview = false, recent = null) {
           if (!current() || box.readOnly) return;
           const result = await api("transcribe", { module: m.id, preview, mime, audio });
           if (!current() || box.readOnly) return;
-          box.value = (box.value + " " + result.text).trim(); box.focus();
+          box.value = (box.value + " " + result.text).trim(); fitQuestion(); box.focus();
           status.textContent = "Review or edit your transcript, then send.";
         } catch (error) { if (!current()) return; status.textContent = "Transcription failed. Please try again or type your question."; throw error; }
         finally { if (current() && !box.readOnly) button.disabled = false; }
@@ -1713,7 +1738,7 @@ async function chat(m, preview = false, recent = null) {
   $("#ask").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
-      if (!current() || sending) return;
+      if (!current() || sending || m.paused || box.form.dataset.exhausted === "true") return;
       if (recording) throw Error("Stop recording before sending a question.");
       const question = state.pending?.question || box.value.trim();
       if (!question || question.length > 4000) throw Error("Enter a question of 1 to 4,000 characters.");
@@ -1733,9 +1758,11 @@ async function chat(m, preview = false, recent = null) {
       const welcome = messages.querySelector(".empty");
       welcome?.remove();
       sourceSequence++;
-      clearSources();
+      if (!pinnedSource) clearSources();
       box.value = "";
+      fitQuestion();
       const sendButton = $("#ask [type=submit]");
+      box.form.dataset.busy = "true";
       sendButton.disabled = true;
       $("#remove-file").hidden = true;
       messages.insertAdjacentHTML("beforeend", questionMarkup({id:request, question, attachments: file ? [file] : attachments}));
@@ -1817,6 +1844,7 @@ async function chat(m, preview = false, recent = null) {
         sending = false;
         refreshBalance();
         box.value = question;
+        fitQuestion();
         if (welcome) messages.prepend(welcome);
         const code = error.code?.replace(/^functions\//, "");
         const rejected = ["invalid-argument", "failed-precondition", "permission-denied", "unauthenticated", "resource-exhausted", "not-found", "aborted"].includes(code);
@@ -1834,12 +1862,13 @@ async function chat(m, preview = false, recent = null) {
         workingChats.delete(conversation);
         refreshHistory();
         cancelAnimationFrame(frame);
-        sendButton.disabled = false;
+        box.form.dataset.busy = "false";
+        sendButton.disabled = m.paused || box.form.dataset.exhausted === "true";
         pendingQuestion.remove();
         draft.remove();
         stopThinking();
       }
-    }, e.submitter);
+    });
   };
   const layout = $(".chat-layout");
   function clearSources() {
@@ -1882,8 +1911,21 @@ async function chat(m, preview = false, recent = null) {
     };
   }
   let sourceTrigger;
+  const pinned = state.messages.find(r=>r.id===pinnedSource && r.sources?.length);
+  if (pinned) {
+    layout.insertAdjacentHTML("beforeend", answerSources(pinned));
+    bindSourcesDivider();
+    sourceTrigger = [...layout.querySelectorAll(".source-chip")].find(b=>b.dataset.request===pinned.id);
+  } else pinnedSource=null;
   layout.addEventListener("click", event => {
+    const pin = event.target.closest(".pin-source");
+    if (pin) {
+      pinnedSource = pinnedSource ? null : layout.querySelector(".source-card").dataset.request;
+      pin.setAttribute("aria-pressed",String(!!pinnedSource));
+      return;
+    }
     if (event.target.closest(".close-sources")) {
+      pinnedSource=null;
       sourceSequence++;
       clearSources();
       (sourceTrigger || box).focus({preventScroll:true});
@@ -1900,6 +1942,7 @@ async function chat(m, preview = false, recent = null) {
     if (!answer) return;
     sourceSequence++;
     sourceTrigger = button;
+    if (pinnedSource) pinnedSource = request;
     const top = button.getBoundingClientRect().top;
     clearSources();
     layout.insertAdjacentHTML("beforeend", answerSources(answer));
@@ -1912,11 +1955,23 @@ async function chat(m, preview = false, recent = null) {
       card.closest(".sources").scrollTop = card.offsetTop - 60;
     } else card.scrollIntoView({block:"center"});
   });
+  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>run(async()=>{
+    const record = state.messages.find(r=>r.id===b.dataset.copy);
+    await navigator.clipboard.writeText([record.answer,record.example].filter(Boolean).join("\n\n"));
+    notify("Answer copied.");
+  },b));
+  document.querySelectorAll("[data-learn]").forEach(b=>b.onclick=()=>{
+    if (sending || state.pending || state.editing || m.paused) return;
+    if (box.value.trim()) return notify("Finish or clear your draft first.");
+    box.value=b.dataset.learn;
+    fitQuestion();
+    box.focus();
+  });
   function displayRatings() {
     const ratings=new Map(state.messages.map(r=>[r.id,r.feedback?.rating]));
     document.querySelectorAll("[data-feedback]").forEach(b=>{
       b.setAttribute("aria-pressed",String(ratings.get(b.dataset.request)===b.dataset.feedback));
-      b.title="Help rank course sources for similar questions in this module";
+      b.title=b.getAttribute("aria-label");
     });
   }
   document.querySelectorAll("[data-report]").forEach(b=>b.onclick=()=>{
@@ -1974,7 +2029,7 @@ async function chat(m, preview = false, recent = null) {
     await chat(m, preview);
   }, b));
   if ($("#cancel-edit")) $("#cancel-edit").onclick = () => { state.editing = null; run(() => chat(m, preview)); };
-  $("#export-own").onclick = () => run(() => downloadExport(m.id));
+
   if (state.pending) showRetry();
   else if (state.editing) $("#question").value = state.messages.find(r => r.id === state.editing)?.question || "";
   if (state.reportReturn?.conversation===conversation) {
@@ -2027,12 +2082,19 @@ function questionMarkup(r) {
   </div></div>`;
 }
 function messageMarkup(r) {
-  return `${questionMarkup(r)}${englishMarkup(r)}<article class="answer" dir="auto">${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${esc(r.id)}">Not helpful</button>${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}">${r.report ? "View report" : "Report an issue"}</button>`}</div></article>`;
+  return `${questionMarkup(r)}${englishMarkup(r)}<article class="answer" dir="auto"><div class="tutor-label">${menuIcon("book")} Module Tutor</div>${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div>${r.status==="completed"?"":`<small>${esc(r.status)}</small>`}
+    <div class="feedback">
+      ${r.answer ? `<button data-copy="${esc(r.id)}" aria-label="Copy answer" title="Copy answer">${menuIcon("copy")}</button>` : ""}
+      <button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">${menuIcon("like")}</button>
+      <button data-feedback="unhelpful" data-request="${esc(r.id)}" aria-label="Not helpful">${menuIcon("like")}</button>
+      ${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}" title="Report an issue" aria-label="${r.report ? "View report" : "Report an issue"}">${r.report ? "View report" : menuIcon("flag")}</button>`}
+    </div>
+    ${r.answer && r===state.messages.at(-1) && !state.editing ? `<div class="learn">${["Explain more simply","Give me an example","Quiz me on this"].map(label=>`<button data-learn="${label}">${label}</button>`).join("")}</div>` : ""}</article>`;
 }
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Export my questions</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Download my conversations (CSV)</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));

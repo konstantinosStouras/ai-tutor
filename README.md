@@ -6,7 +6,16 @@ enable a second Pages site or change the website CNAME/Jekyll configuration.
 
 The public entry shows only Google sign-in. Module data, dashboards and
 conversation history load only after authentication and server authorization.
-The student layout follows the supplied green, cream and gold interface.
+The chat and instructor preview use an emerald accent by default. Settings saves
+the colour and light/dark preference per signed-in account in local browser storage.
+The conversation menu exports one chat or removes it from personal history.
+Privacy & data provides the module-wide export and erasure request. Removing a
+chat from history leaves instructor review records subject to retention.
+
+The chat appearance and single-conversation download live in `appearance.js`.
+Load `study.css` after the shared styles. Run the sibling backend's
+`node --test functions/test/frontend.test.js` from its repository root to
+exercise the UI in Chrome against mocked services.
 
 Routes work without web-server rewrites:
 

@@ -1133,34 +1133,6 @@ button.delete-tutor:enabled:hover, .delete-dialog button.delete-tutor:enabled { 
 .chat-row [data-conversation] { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chat-row [data-conversation]:is(:hover,.active) { background:transparent; }
 .chat-row:has(.active) { background:#ffffff20; }
-.chat-row:has([data-pin-chat][aria-pressed=true]) [data-conversation] { padding-inline-start:2px; }
-.chat-row .history-icon { display:grid; place-items:center; width:27px; padding:7px 0; border-radius:7px; }
-.chat-row [data-pin-chat] { color:#cbdbd2; }
-.chat-row [data-pin-chat] svg { display:block; transform:rotate(32deg); margin:0; width:16px; height:16px; }
-.chat-row [data-pin-chat][aria-pressed=true] { color:#e4c078; }
-.chat-row [data-pin-chat][aria-pressed=true] svg { fill:currentColor; }
-.chat-row [data-remove-chat] { color:#c3d6c9; }
-.chat-row [data-remove-chat]:is(:hover,:focus-visible) {
-  color:#ffb9b5;
-  background:#ff665529;
-}
-@media (hover:hover) and (pointer:fine) {
-  .chat-row:hover:not(:has(.active)) { background:#ffffff14; }
-  /* Let the title use the full row while keeping actions reachable by Tab. */
-  .chat-row:not(:hover):not(:has(:focus-visible)) .history-icon:not([aria-pressed=true]) {
-    position:absolute;
-    inset-inline-end:0;
-    opacity:0;
-    pointer-events:none;
-  }
-  @media (prefers-reduced-motion:no-preference) {
-    .chat-row:hover .history-icon { transition:opacity 110ms ease-out; }
-  }
-}
-@media (hover:none), (pointer:coarse) {
-  /* The touch menu already includes Pin and Delete. */
-  .chat-row [data-pin-chat][aria-pressed=false], .chat-row [data-remove-chat] { display:none; }
-}
 .chat-working { flex:none; width:14px; height:14px; border:2px solid #ffffff50; border-top-color:white; border-radius:50%; animation:chat-spin .85s linear infinite; }
 @keyframes chat-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .chat-working { animation:none; } }
