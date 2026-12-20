@@ -1271,7 +1271,7 @@ async function chat(m, preview = false, recent = null) {
   if (currentConversation) state.topic = currentConversation.topic || null;
   const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section>${answerSources(state.messages.at(-1))}</div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">▣ Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">♧ Explain a concept</button><button data-starter="Give me a hint">♧ Give me a hint</button><button data-starter="Quiz me">☷ Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p><div class="actions"><button id="export-own">Export my questions</button><button id="hide" ${currentConversation ? "" : "disabled"}>Delete conversation</button><a href="#/privacy/${m.id}${preview ? "/preview" : ""}">Privacy details</a></div></section></div>`,
     m,
     true,
   );
@@ -1407,7 +1407,7 @@ async function chat(m, preview = false, recent = null) {
       const welcome = messages.querySelector(".empty");
       welcome?.remove();
       sourceSequence++;
-      layout.querySelector(".sources")?.remove();
+      clearSources();
       box.value = "";
       const sendButton = $("#ask [type=submit]");
       sendButton.disabled = true;
@@ -1515,12 +1515,50 @@ async function chat(m, preview = false, recent = null) {
     }, e.submitter);
   };
   const layout = $(".chat-layout");
+  function clearSources() {
+    layout.querySelector(".sources")?.remove();
+    layout.querySelector(".sources-divider")?.remove();
+  }
+  function bindSourcesDivider() {
+    const divider = document.createElement("div");
+    divider.className = "sources-divider";
+    divider.tabIndex = 0;
+    divider.title = "Drag to resize Sources";
+    divider.setAttribute("role","separator");
+    divider.setAttribute("aria-label","Resize Sources");
+    divider.setAttribute("aria-orientation","vertical");
+    const panel = layout.querySelector(".sources");
+    panel.before(divider);
+    const resize = width => {
+      const percent = Math.max(25,Math.min(55,100 * width / layout.clientWidth));
+      layout.style.setProperty("--sources-width", percent + "%");
+      divider.setAttribute("aria-valuenow",Math.round(percent));
+    };
+    divider.setAttribute("aria-valuemin","25");
+    divider.setAttribute("aria-valuemax","55");
+    divider.setAttribute("aria-valuenow",parseFloat(layout.style.getPropertyValue("--sources-width")) || 32);
+    let origin, initial;
+    divider.onpointerdown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      origin = e.clientX;
+      initial = panel.offsetWidth;
+      divider.setPointerCapture(e.pointerId);
+    };
+    divider.onpointermove = e => {
+      if (divider.hasPointerCapture(e.pointerId)) resize(initial + origin - e.clientX);
+    };
+    divider.onkeydown = e => {
+      if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      resize(panel.offsetWidth + (e.key === "ArrowLeft" ? 24 : -24));
+    };
+  }
   let sourceTrigger;
   layout.addEventListener("click", event => {
-    const panel = layout.querySelector(".sources");
     if (event.target.closest(".close-sources")) {
       sourceSequence++;
-      panel.remove();
+      clearSources();
       (sourceTrigger || box).focus({preventScroll:true});
       if (matchMedia("(max-width:1050px)").matches)
         (sourceTrigger || box).scrollIntoView({block:"center"});
@@ -1536,8 +1574,9 @@ async function chat(m, preview = false, recent = null) {
     sourceSequence++;
     sourceTrigger = button;
     const top = button.getBoundingClientRect().top;
-    panel?.remove();
+    clearSources();
     layout.insertAdjacentHTML("beforeend", answerSources(answer));
+    bindSourcesDivider();
     const card = [...layout.querySelectorAll(".source-card")].find(b => b.dataset.source === source);
     if (!card) return;
     card.focus({preventScroll:true});

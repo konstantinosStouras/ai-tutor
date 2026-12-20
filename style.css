@@ -1058,3 +1058,24 @@ button.delete-tutor:enabled:hover, .delete-dialog button.delete-tutor:enabled { 
 @media (prefers-reduced-motion:reduce) { .chat-working { animation:none; } }
 
 .chat-shell .sidebar, .sidebar .history, .history .topic { min-width:0; }
+
+.sources .close-sources { color:#b42328; background:#fff0ee; font-size:26px; }
+.sources .close-sources:hover { background:#b42328; color:white; }
+.sources-divider { display:none; }
+@media (min-width:1051px) {
+  .chat-layout:has(.sources) {
+    grid-template-columns:minmax(0,1fr) 14px max(220px,var(--sources-width,32%));
+    column-gap:7px;
+  }
+  .chat-layout .sources { border-left:0; padding-left:6px; min-width:0; }
+  .sources-divider {
+    display:block; align-self:stretch; cursor:col-resize; touch-action:none; user-select:none;
+    background:linear-gradient(var(--line),var(--line)) center / 2px 100% no-repeat;
+  }
+  .sources-divider::before {
+    content:""; display:block; position:sticky; top:45vh; width:4px; height:38px;
+    background:#899b90; margin:auto; border-radius:4px;
+  }
+  .sources-divider:is(:hover,:focus-visible,:active) { background-color:#17463218; }
+  .sources-divider:is(:hover,:focus-visible,:active)::before { background:#174632; }
+}
