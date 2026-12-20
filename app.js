@@ -67,8 +67,29 @@ async function run(fn, button) {
     }
   }
 }
+const studentViewKey = "moduleTutor.studentView";
+let studentView = null;
+function switchView(moduleId) {
+  if (studentView) sessionStorage.removeItem(studentViewKey);
+  else sessionStorage.setItem(studentViewKey, JSON.stringify({ uid: state.user.uid, moduleId }));
+  const route = studentView ? "admin" : "t";
+  history.replaceState(null, "", tutorRoot + "#/" + route + "/" + moduleId);
+  // Discard pending work and cached UI from the previous view.
+  location.reload();
+}
 async function refresh() {
   const s = await api("session");
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(studentViewKey)); } catch {}
+  const module = s.modules.find(m => m.id === saved?.moduleId && m.manage && m.published);
+  studentView = saved?.uid === s.user.uid && module ? module.id : null;
+  if (studentView) {
+    const { id, slug, published, paused, instructor } = module;
+    s.modules = [{ id, slug, published, paused, instructor, manage: false }];
+    s.user = { ...s.user, instructor: false, admin: false };
+    s.connections = [];
+    s.catalog = {};
+  } else if (saved) sessionStorage.removeItem(studentViewKey);
   Object.assign(state, s);
 }
 const cfg = (m) => m?.published || m?.draft || {};
@@ -198,14 +219,20 @@ function shell(content, selected = null, student = false) {
     ? state.modules.filter((m) => m.published)
     : state.modules;
   $("#app").innerHTML =
-    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div><button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
+    `<div class="shell${student ? " chat-shell" : ""}"><aside class="sidebar" id="module-navigation">${student ? '<button id="collapse-history" class="history-control" aria-label="Collapse conversations" title="Collapse conversations">‹</button>' : ""}<a href="/ai-tutor/" data-dashboard class="brand">Module Tutor</a>${visible.length ? `<label class="hidden" for="module-switch">Module</label><select id="module-switch"><option value="">Choose a module</option>${visible.map((m) => `<option value="${esc(m.id)}" ${m.id === selected?.id ? "selected" : ""}>${esc(cfg(m).title)}</option>`).join("")}</select>` : ""}${student ? '<button class="gold" id="new-conversation">＋ New conversation</button>' : ""}<nav><a href="/ai-tutor/" data-dashboard>Dashboard</a>${state.user.instructor ? ' · <a href="#/create">Create tutor</a>' : ""}</nav>${student ? `<div class="history">${historyMarkup()}</div>` : ""}<div class="account"><div><strong>${esc(state.user.name)}</strong><br>${state.user.instructor ? "Instructor account" : "Student account"}</div>${studentView ? '<button id="exit-student">Return to instructor view</button>' : selected?.manage && selected.published ? '<button id="view-student">View as Student</button>' : ""}<button id="signout">Sign out</button></div></aside>${student ? '<div id="conversation-divider" role="separator" tabindex="0" aria-label="Conversation sidebar width" aria-orientation="vertical" aria-controls="module-navigation" aria-valuemin="0"></div>' : ""}<main class="main">${student ? '<button id="restore-history" class="history-control" aria-controls="module-navigation">Show conversations</button>' : ""}${content}</main></div>`;
   if (student) bindConversationSidebar();
-  $("#signout").onclick = () => run(() => authSDK.signOut(auth));
+  if ($("#view-student")) $("#view-student").onclick = () => switchView(selected.id);
+  if ($("#exit-student")) $("#exit-student").onclick = () => switchView(studentView);
+  $("#signout").onclick = () => run(async () => {
+    if (studentView) sessionStorage.removeItem(studentViewKey);
+    await authSDK.signOut(auth);
+  });
   const select = $("#module-switch");
   if (select)
     select.onchange = () => {
       if (!select.value) return;
-      if (student) openStudent(state.modules.find(m => m.id === select.value));
+      const target = visible.find(m => m.id === select.value);
+      if (student || !target.manage) openStudent(target);
       else location.hash = `/admin/${select.value}`;
     };
 }
@@ -266,7 +293,7 @@ function dashboard() {
       state.modules
         .map((m) => {
           const c = cfg(m);
-          return `<article class="card"><span class="pill">${esc(m.paused ? "Paused" : m.published ? "Published" : "Draft")}</span><p class="muted">${esc(c.code)}</p><h2>${esc(c.title)}</h2><p>${esc(c.name)}</p>${m.manage ? `<small>${esc(c.model || "Model not selected")} · ${m.lastActivity ? `Last activity ${new Date(m.lastActivity).toLocaleDateString("en-GB")}` : "No activity yet"}</small><div class="actions"><a class="button" href="#/admin/${m.id}">Configure</a><a class="button" href="#/preview/${m.id}">Preview</a><a class="button" href="#/admin/${m.id}/conversations">Conversations</a><a class="button" href="#/admin/${m.id}/analytics">Analytics</a></div>` : `<a class="button primary" data-student-link href="${esc(studentHref(m))}">Open tutor</a>`}</article>`;
+          return `<article class="card"><span class="pill">${esc(m.paused ? "Paused" : m.published ? "Published" : "Draft")}</span><p class="muted">${esc(c.code)}</p><h2>${esc(c.title)}</h2><p>${esc(c.name)}</p>${m.manage ? `<small>${esc(c.model || "Model not selected")} · ${m.lastActivity ? `Last activity ${new Date(m.lastActivity).toLocaleDateString("en-GB")}` : "No activity yet"}</small><div class="actions"><a class="button" href="#/admin/${m.id}">Configure</a><a class="button" href="#/preview/${m.id}">Preview</a>${m.published ? '<button data-view-student>View as Student</button>' : ""}<a class="button" href="#/admin/${m.id}/conversations">Conversations</a><a class="button" href="#/admin/${m.id}/analytics">Analytics</a></div>` : `<a class="button primary" data-student-link href="${esc(studentHref(m))}">Open tutor</a>`}</article>`;
         })
         .join("") ||
       `<div class="empty">${state.user.instructor ? "Create your first module tutor to get started." : "No modules are available yet. Ask your instructor to enroll the Google account you used to sign in."}</div>`
@@ -283,6 +310,7 @@ function dashboard() {
       };
       return;
     }
+    if (m.published) card.querySelector("[data-view-student]").onclick = () => switchView(m.id);
     card.querySelector(".pill").textContent =
       m.status || (m.paused ? "Paused" : m.published ? "Published" : "Draft");
     const meta = document.createElement("p");
@@ -1788,6 +1816,11 @@ async function render() {
   const seq = ++renderSequence;
   const [kind, moduleId, tab, chatId, requestId] = location.hash.replace(/^#\//, "").split("/");
   const direct = /^\/ai-tutor\/([a-z0-9][a-z0-9_-]{0,63})\/?$/i.exec(location.pathname);
+  if (studentView && kind && (moduleId !== studentView ||
+      !["t", "privacy", "feedback"].includes(kind) || tab === "preview")) {
+    history.replaceState(null, "", tutorRoot);
+    return dashboard();
+  }
   if (direct && !location.hash) {
     const ending = direct[1].toLowerCase();
     let m = state.modules.find(x => x.slug === ending && x.published);
