@@ -454,7 +454,22 @@ form > button {
 .messages .answer {scroll-margin-top:20px;scroll-margin-bottom:175px}
 html:has(#source[open]) {overflow:hidden}
 @media(min-width:1051px) {
-  .sources {position:sticky;top:24px;align-self:start}
+  .sources {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding-right: 5px;
+  }
+  .sources h2 {
+    position: sticky;
+    top: 0;
+    background: #f7f5ef;
+    padding-bottom: 6px;
+    z-index: 1;
+  }
 }
 .question {
   align-self: flex-end;
@@ -884,6 +899,18 @@ pre {
 .source-num {flex:none;display:inline-grid;place-items:center;width:22px;height:22px;background:#174632;color:white;font-size:12px;border-radius:50%;font-weight:700;font-variant-numeric:tabular-nums}
 .sources h2 {display:flex;align-items:center;gap:9px;margin:4px 0 18px;font-size:20px}
 .sources h2 span {font:600 12px/1 "DM Sans",sans-serif;background:#e8e8dd;padding:5px 8px;border-radius:30px}
+.close-sources {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font: 22px/1 Arial, sans-serif;
+}
+.close-sources:hover { background: #103c2a10; }
+.source-card:focus { outline: 2px solid var(--green); outline-offset: -2px; }
 .source-card {display:block;border-radius:14px;padding:18px;margin:0 0 14px;box-shadow:0 2px 3px #122e1c05}
 .source-card:hover,.source-chip:hover {background:#fffef9;border-color:#9caa93;box-shadow:0 2px 8px #122e1c0c}
 .source-meta {display:flex;align-items:center;gap:8px;color:#425b49;font-weight:600;font-size:13px}

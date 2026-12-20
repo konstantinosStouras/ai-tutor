@@ -143,16 +143,16 @@ function sourceChips(r, reviewConversation) {
   return '<div class="citation-row">' + sources.map((group,i) => {
     const s=group[0], ids=esc(JSON.stringify(group.map(x=>x.id)));
     const attrs = reviewConversation
-      ? `data-review-source="${ids}" data-conversation="${esc(reviewConversation)}"`
+      ? `data-review-source="${ids}" data-conversation="${esc(reviewConversation)}" aria-haspopup="dialog"`
       : `data-source="${ids}"`;
     const label=esc(sourceTitle(s));
-    return `<button type="button" class="source-chip" ${attrs} data-request="${esc(r.id)}" title="${esc(s.filename)}" aria-haspopup="dialog"><span class="source-num">${i+1}</span><span class="citation-name">${label}</span><span class="citation-page">${citationLabel(s)}</span></button>`;
+    return `<button type="button" class="source-chip" ${attrs} data-request="${esc(r.id)}" title="${esc(s.filename)}"><span class="source-num">${i+1}</span><span class="citation-name">${label}</span><span class="citation-page">${citationLabel(s)}</span></button>`;
   }).join("") + "</div>";
 }
 function answerSources(answer) {
   if (!answer?.sources?.length) return "";
   const sources=groups(answer.sources);
-  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources <span>${sources.length}</span></h2>${sources.map((group,i)=>{
+  return `<aside class="sources" aria-label="Sources for this answer"><h2>Sources <span>${sources.length}</span><button type="button" class="close-sources" aria-label="Close sources" title="Close sources">×</button></h2>${sources.map((group,i)=>{
     const s=group[0], best=excerpts(group,answer,1)[0];
     return `<button class="source-card" data-source="${esc(JSON.stringify(group.map(x=>x.id)))}" data-request="${esc(answer.id)}" aria-haspopup="dialog">
       <span class="source-meta"><span class="source-num">${i+1}</span>${sourceType(s)}<span aria-hidden="true">·</span>${citationLabel(s)}</span>
@@ -1204,6 +1204,17 @@ async function chat(m, preview = false, recent = null) {
       const replaces = state.pending?.replaces || state.editing || null;
       sending = true;
       let accepted = false;
+      const messages = $("#messages");
+      const welcome = messages.querySelector(".empty");
+      welcome?.remove();
+      sourceSequence++;
+      layout.querySelector(".sources")?.remove();
+      box.value = "";
+      const sendButton = $("#ask [type=submit]");
+      sendButton.disabled = true;
+      $("#remove-file").hidden = true;
+      messages.insertAdjacentHTML("beforeend", questionMarkup({id:request, question, attachments: file ? [file] : attachments}));
+      const pendingQuestion = messages.lastElementChild;
       lockComposer(true);
       status.textContent = "";
       const stopThinking = showThinking(question, Boolean(file || attachments.length), signal);
@@ -1273,6 +1284,8 @@ async function chat(m, preview = false, recent = null) {
       } catch (error) {
         if (!current()) return;
         sending = false;
+        box.value = question;
+        if (welcome) messages.prepend(welcome);
         const code = error.code?.replace(/^functions\//, "");
         const rejected = ["invalid-argument", "failed-precondition", "permission-denied", "unauthenticated", "resource-exhausted", "not-found", "aborted"].includes(code);
         if (!state.pending || (!accepted && rejected)) {
@@ -1287,25 +1300,45 @@ async function chat(m, preview = false, recent = null) {
         );
       } finally {
         cancelAnimationFrame(frame);
+        sendButton.disabled = false;
+        pendingQuestion.remove();
         draft.remove();
         stopThinking();
       }
     }, e.submitter);
   };
-  document
-    .querySelectorAll("[data-source]")
-    .forEach(
-      (b) =>
-        (b.onclick = () =>
-          run(() =>
-            showSource(
-              m.id,
-              conversation,
-              b.dataset.request,
-              b.dataset.source,
-            ),
-          )),
-    );
+  const layout = $(".chat-layout");
+  let sourceTrigger;
+  layout.addEventListener("click", event => {
+    const panel = layout.querySelector(".sources");
+    if (event.target.closest(".close-sources")) {
+      sourceSequence++;
+      panel.remove();
+      (sourceTrigger || box).focus({preventScroll:true});
+      if (matchMedia("(max-width:1050px)").matches)
+        (sourceTrigger || box).scrollIntoView({block:"center"});
+      return;
+    }
+    const button = event.target.closest("[data-source]");
+    if (!button) return;
+    const {request, source} = button.dataset;
+    if (button.matches(".source-card"))
+      return run(() => showSource(m.id, conversation, request, source));
+    const answer = state.messages.find(r => r.id === request);
+    if (!answer) return;
+    sourceSequence++;
+    sourceTrigger = button;
+    const top = button.getBoundingClientRect().top;
+    panel?.remove();
+    layout.insertAdjacentHTML("beforeend", answerSources(answer));
+    const card = [...layout.querySelectorAll(".source-card")].find(b => b.dataset.source === source);
+    if (!card) return;
+    card.focus({preventScroll:true});
+    if (matchMedia("(min-width:1051px)").matches) {
+      window.scrollBy(0, button.getBoundingClientRect().top - top);
+      card.closest(".sources").scrollTop = card.offsetTop - 60;
+    } else card.scrollIntoView({block:"center"});
+  });
   function displayRatings() {
     const ratings=new Map(state.messages.map(r=>[r.id,r.feedback?.rating]));
     document.querySelectorAll("[data-feedback]").forEach(b=>{
@@ -1413,8 +1446,11 @@ async function blobBase64(blob) {
     reader.readAsDataURL(blob);
   });
 }
+function questionMarkup(r) {
+  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>`;
+}
 function messageMarkup(r) {
-  return `<div class="question" dir="auto">${esc(r.question)}<div class="actions question-actions"><button type="button" data-edit-request="${esc(r.id)}">Edit question</button><button type="button" data-delete-request="${esc(r.id)}">Delete exchange</button></div>${(r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("")}</div>${englishMarkup(r)}<article class="answer" dir="auto">${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${esc(r.id)}">Not helpful</button>${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}">${r.report ? "View report" : "Report an issue"}</button>`}</div></article>`;
+  return `${questionMarkup(r)}${englishMarkup(r)}<article class="answer" dir="auto">${prose(r.answer || r.error?.message || (r.status === "pending" ? "Preparing your answer…" : "No answer was produced."))}${r.example ? `<div class="example"><strong>Generated practice example</strong>${prose(r.example)}</div>` : ""}<div>${sourceChips(r)}</div><small>${esc(r.status)}</small><div class="feedback"><button data-feedback="helpful" data-request="${esc(r.id)}" aria-label="Helpful response">♧ Helpful</button><button data-feedback="unhelpful" data-request="${esc(r.id)}">Not helpful</button>${r.status==="pending"?"":`<button type="button" data-report="${esc(r.id)}">${r.report ? "View report" : "Report an issue"}</button>`}</div></article>`;
 }
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
