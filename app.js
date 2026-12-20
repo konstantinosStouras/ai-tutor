@@ -2102,7 +2102,8 @@ async function chat(m, preview = false, recent = null) {
       box.form.dataset.busy = "true";
       sendButton.disabled = true;
       $("#remove-file").hidden = true;
-      messages.insertAdjacentHTML("beforeend", questionMarkup({id:request, question, attachments: file ? [file] : attachments}));
+      const submittedAt = Date.now();
+      messages.insertAdjacentHTML("beforeend", questionMarkup({id:request, question, at:submittedAt, attachments: file ? [file] : attachments}));
       const pendingQuestion = messages.lastElementChild;
       lockComposer(true);
       status.textContent = "";
@@ -2163,7 +2164,7 @@ async function chat(m, preview = false, recent = null) {
         let recent = null;
         if (immediate) {
           const before = editIndex>=0 ? state.messages.slice(0,editIndex) : state.messages;
-          state.messages = [...before.filter(x=>x.id!==request), {...r, question, id:request}];
+          state.messages = [...before.filter(x=>x.id!==request), {...r, at:r.at ?? submittedAt, question, id:request}];
           const title = currentConversation?.title || question.slice(0,90);
           recent = currentConversation?.sidebarOrder != null
             ? state.conversations
@@ -2294,6 +2295,15 @@ async function chat(m, preview = false, recent = null) {
       card.closest(".sources").scrollTop = card.offsetTop - 60;
     } else card.scrollIntoView({block:"center"});
   });
+  $("#messages").addEventListener("click", event => {
+    const button = event.target.closest("[data-copy-question]");
+    if (!button) return;
+    const text = button.closest(".question").querySelector(".question-text").textContent;
+    run(async () => {
+      await navigator.clipboard.writeText(text);
+      notify("Question copied.");
+    }, button);
+  });
   document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>run(async()=>{
     const record = state.messages.find(r=>r.id===b.dataset.copy);
     await navigator.clipboard.writeText([record.answer,record.example].filter(Boolean).join("\n\n"));
@@ -2413,9 +2423,15 @@ async function blobBase64(blob) {
     reader.readAsDataURL(blob);
   });
 }
+const questionTime = new Intl.DateTimeFormat("en-GB", {dateStyle:"medium", timeStyle:"short"});
 function questionMarkup(r) {
+  const date = new Date(r.at ?? NaN);
+  const time = Number.isFinite(date.getTime())
+    ? `<time datetime="${date.toISOString()}">${questionTime.format(date)}</time>` : "";
   const files = (r.attachments || []).map(f => `<small> · ${esc(f.filename)} (student upload)</small>`).join("");
-  return `<div class="question" dir="auto">${esc(r.question)}${files}<div class="question-actions" dir="ltr">
+  return `<div class="question" dir="auto"><span class="question-text">${esc(r.question)}</span>${files}<div class="question-actions" dir="ltr">
+    ${time}
+    <button type="button" data-copy-question aria-label="Copy question" title="Copy question">${menuIcon("copy")}</button>
     <button type="button" data-edit-request="${esc(r.id)}" aria-label="Edit question" title="Edit question">${menuIcon("rename")}</button>
     <button type="button" data-delete-request="${esc(r.id)}" aria-label="Delete exchange" title="Delete exchange">${menuIcon("delete")}</button>
   </div></div>`;

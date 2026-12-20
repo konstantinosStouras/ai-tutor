@@ -547,13 +547,20 @@ html:has(#source[open]) {overflow:hidden}
   position: absolute;
   top: 100%;
   right: 0;
-  /* Keep diagonal pointer paths from the question to either button inside the row. */
+  /* Keep the actions reachable from anywhere on the bubble. */
   min-width: 100%;
   width: max-content;
   display: flex;
   justify-content: flex-end;
   gap: 2px;
   padding-top: 4px;
+}
+.question-actions time {
+  align-self: center;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 4px;
 }
 .question-actions button {
   display: grid;
