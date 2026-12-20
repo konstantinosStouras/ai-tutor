@@ -307,6 +307,7 @@ textarea:focus-visible {
   margin-top:6px;
 }
 .module-usage .daily-participation:not(:empty) { font-weight:600; line-height:1.45; margin:8px 0; }
+.module-usage .usage-previews:not(:empty) { border-top:1px solid #d5e0d9; padding-top:8px; margin:8px 0; font-size:13px; line-height:1.45; color:#405849; }
 .module-usage .usage-breakdown { margin:10px 0; font-size:13px; }
 .usage-breakdown > div { display:flex; justify-content:space-between; gap:8px; padding:2px 0; }
 .usage-breakdown dd { margin:0; font-weight:700; color:#174632; }

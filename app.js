@@ -306,12 +306,14 @@ function showModuleUsage(m, anchor, signal) {
     <div class="usage-counts" role="status">Checking usage…</div>
     <progress hidden aria-label="Daily module questions used"></progress>
     <dl class="usage-breakdown" aria-label="Questions by source"></dl>
+    <div class="usage-previews"></div>
     <div class="daily-participation" role="status"></div>
     <small></small>`;
   anchor.after(box);
   const counts = box.querySelector(".usage-counts");
   const bar = box.querySelector("progress");
   const detail = box.querySelector(".usage-breakdown");
+  const previews = box.querySelector(".usage-previews");
   const participation = box.querySelector(".daily-participation");
   const note = box.querySelector("small");
   const number = new Intl.NumberFormat("en-IE");
@@ -334,10 +336,8 @@ function showModuleUsage(m, anchor, signal) {
       const reset = new Date(resetsAt).toLocaleTimeString(undefined, {
         hour:"2-digit", minute:"2-digit", timeZoneName:"short"
       });
-      const parts = [
-        ["Students", breakdown.students],
-        ["Instructor previews", breakdown.previews],
-      ];
+      const parts = [["Students", breakdown.students]];
+      previews.textContent = "Instructor previews: " + number.format(breakdown.previews) + " (excluded from quotas)";
       if (breakdown.instructors) parts.push(["Instructors in student view", breakdown.instructors]);
       if (breakdown.unclassified) parts.push(["Unclassified", breakdown.unclassified]);
       detail.replaceChildren(...parts.map(([name,value]) => {
@@ -361,6 +361,7 @@ function showModuleUsage(m, anchor, signal) {
       delay = Math.min(delay, Math.max(5000, resetsAt - Date.now() + 500));
     } catch {
       if (signal.aborted || turn !== sequence) return;
+      previews.textContent = "";
       counts.textContent = "Usage temporarily unavailable";
       bar.hidden = true;
       detail.replaceChildren();
@@ -556,7 +557,7 @@ async function admin(m, tab = "overview") {
       .map(([k, v]) => `<div class="metric"><strong>${v}</strong>${k}</div>`)
       .join(
         "",
-      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p><h3>Questions over time</h3><table><tbody>${
+      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p><h3>Instructor previews today</h3><p>${Number(a.todayPreviews || 0).toLocaleString("en-IE")} preview questions across all instructors. These are excluded from both daily quotas and the totals above.</p><h3>Questions over time</h3><table><tbody>${
       Object.entries(a.days)
         .map(([day, count]) => `<tr><td>${day}</td><td>${count}</td></tr>`)
         .join("") || "<tr><td>No activity yet.</td></tr>"
@@ -970,7 +971,7 @@ $("#source").addEventListener("close",()=>{
   $("#source").removeAttribute("aria-labelledby");
 });
 $("#close-source").onclick = () => $("#source").close();
-function composer(paused) {
+function composer(paused, preview) {
   const disabled = paused ? "disabled" : "";
   const send = state.editing ? "Save & regenerate" : "Send question";
   return `<div class="composer-dock"><form id="ask" class="composer">
@@ -984,7 +985,7 @@ function composer(paused) {
       <input id="student-file" hidden type="file" accept=".pdf,.docx,.pptx,.txt,.md,.png,.jpg,.jpeg">
       <input id="voice-file" hidden type="file" accept="audio/webm,audio/mp4,audio/ogg,audio/wav,audio/mpeg">
       <button id="remove-file" type="button" hidden title="Remove attachment"></button>
-      <p id="question-balance" role="status" aria-atomic="true">Checking daily allowance…</p>
+      <p id="question-balance" role="status" aria-atomic="true">${preview ? "Checking preview count…" : "Checking daily allowance…"}</p>
       <button id="dictate" type="button" aria-label="Speak your question" title="Speak your question" aria-pressed="false" ${disabled}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
       </button>
@@ -1569,10 +1570,17 @@ function bindQuestionBalance(module, preview, signal) {
     const turn = ++sequence;
     if (signal.aborted || document.hidden) return;
     try {
-      const {remaining, personalLimit, shared, resetsAt} = await api("questionBalance",{module,preview});
+      const {remaining, personalLimit, shared, resetsAt, previewCount} = await api("questionBalance",{module,preview});
       if (signal.aborted || turn !== sequence) return;
-      const label = remaining === 1 ? "question" : "questions";
       const reset = new Date(resetsAt).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit",timeZoneName:"short"});
+      if (preview) {
+        line.textContent = "Your preview questions today: " + previewCount.toLocaleString("en-IE") +
+          " · Excluded from personal and module quotas";
+        line.title = "Daily reset at " + reset;
+        timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
+        return;
+      }
+      const label = remaining === 1 ? "question" : "questions";
       line.textContent = shared
         ? `${remaining} ${label} left for the whole module today`
         : `${remaining} of ${personalLimit} questions left today`;
@@ -1586,7 +1594,7 @@ function bindQuestionBalance(module, preview, signal) {
       timer = setTimeout(refresh, Math.max(5000, Math.min(120000, resetsAt - Date.now() + 500)));
     } catch {
       if (signal.aborted || turn !== sequence) return;
-      line.textContent = "Question balance temporarily unavailable";
+      line.textContent = preview ? "Preview count temporarily unavailable" : "Question balance temporarily unavailable";
       line.removeAttribute("title");
       timer = setTimeout(refresh,60000);
     }
@@ -1645,7 +1653,7 @@ async function chat(m, preview = false, recent = null) {
   if (currentConversation) state.topic = currentConversation.topic || null;
   const topicName = state.topics.find(t => t.id === state.topic)?.name;
   shell(
-    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Questions and responses are recorded as preview activity. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<details class="chat-details"><summary>Conversation settings</summary><form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label></details>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">Explain a concept</button><button data-starter="Give me a hint">Give me a hint</button><button data-starter="Quiz me">Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p></section></div>`,
+    `<div class="chat-layout"><section class="chat"><header class="topline"><div><h1>${esc(config.title)}</h1><p class="muted">Your course tutor · Instructor: ${esc(m.instructor)}</p></div><span class="pill">Based on module materials</span></header>${preview ? `<div class="warning">Instructor draft preview. Preview questions are tracked separately and may incur provider charges. <a href="#/admin/${m.id}/publish">Return to publication</a></div>` : ""}${m.paused ? '<div class="warning">Your instructor has paused this tutor.</div>' : ""}${currentConversation ? `<details class="chat-details"><summary>Conversation settings</summary><form id="conversation-title" class="conversation-title"><label>Conversation title<input name="title" maxlength="90" required value="${esc(currentConversation.title)}"></label><button type="submit">Save title</button></form><label class="chat-topic">Topic<select id="move-topic"><option value="">No topic</option>${state.topics.map(t => `<option value="${esc(t.id)}" ${t.id === state.topic ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label></details>` : topicName ? `<p id="new-topic-label" class="muted">New chat in <strong>${esc(topicName)}</strong></p>` : ""}<div class="starters"><button data-starter="Explain a concept">Explain a concept</button><button data-starter="Give me a hint">Give me a hint</button><button data-starter="Quiz me">Quiz me</button></div><div id="messages" class="messages" aria-live="polite">${state.messages.length ? "" : `<div class="empty"><h2>${esc(config.name)}</h2><p>${esc(config.welcome)}</p>${config.starters.map((q) => `<button data-starter="${esc(q)}">${esc(q)}</button>`).join(" ")}</div>`}${state.messages.map((r) => messageMarkup(r)).join("")}</div>${state.editing ? `<div class="warning" role="status">Editing your question. Save & regenerate replaces its answer and removes later exchanges from your chat. Reattach any document needed for the new answer.<div class="actions"><button id="cancel-edit" type="button">Cancel edit</button></div></div>` : ""}${composer(m.paused, preview)}<p class="ai-note">AI can make mistakes. Check the cited sources.</p></section></div>`,
     m,
     true,
   );
