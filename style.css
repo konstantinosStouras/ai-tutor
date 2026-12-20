@@ -761,9 +761,79 @@ pre {
     position:sticky;
     top:0;
     height:100dvh;
+    /* Allow the full panel to scroll only when even the controls cannot fit. */
     overflow-y:auto;
     scrollbar-width:thin;
     overflow-wrap: anywhere;
+    --sidebar-bg: #103626;
+    background: var(--sidebar-bg);
+    padding-block: clamp(12px, 2.5dvh, 24px);
+    gap: clamp(8px, 1.5dvh, 15px);
+  }
+  .chat-shell .sidebar > :not(.history) {
+    flex-shrink: 0;
+  }
+  .chat-shell .history {
+    flex: 1 1 0;
+    min-height: 120px;
+    margin: 0 -10px 0 -4px;
+    padding-inline: 4px;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff47 transparent;
+    scroll-padding-block: 58px 25px;
+    gap: 3px;
+  }
+  .chat-shell .history h3 {
+    margin-block: 0;
+    font: 600 14px/1.35 "DM Sans", Arial, sans-serif;
+    color: #e4d7b6;
+  }
+  .chat-shell .history > h3 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--sidebar-bg);
+    padding-block: 9px;
+  }
+  .chat-shell .history > h3::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 9px;
+    pointer-events: none;
+    background: linear-gradient(var(--sidebar-bg), transparent);
+  }
+  .chat-shell .account {
+    border-color: #ffffff38;
+    padding-top: 12px;
+  }
+  .chat-shell .account button {
+    margin-top: 8px;
+  }
+  @media (max-height: 660px) {
+    .chat-shell .sidebar { gap: 6px; padding-block: 8px; }
+    .chat-shell .sidebar .brand { font-size: 19px; padding-bottom: 4px; }
+    .chat-shell .brand::after { margin-top: 5px; }
+    .chat-shell #collapse-history { top: 6px; }
+    .chat-shell #module-switch, .chat-shell #new-conversation { padding: 6px; }
+    .chat-shell .account { padding-top: 6px; }
+  }
+  @media (forced-colors: none) {
+    @supports (animation-timeline: scroll(self)) {
+      .chat-shell .history:not(:focus-within) {
+        mask-image: linear-gradient(black calc(100% - 24px), transparent);
+        mask-size: 100% calc(100% + 24px);
+        animation: history-fade linear both;
+        animation-timeline: scroll(self);
+        animation-range: calc(100% - 24px) 100%;
+      }
+      @keyframes history-fade {
+        from { mask-position: bottom; }
+        to { mask-position: top; }
+      }
+    }
   }
   .chat-shell .brand {
     padding-right: 25px;
