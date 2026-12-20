@@ -405,6 +405,32 @@ form > button {
   font-size: 13px;
   font-weight: 600;
 }
+#thinking {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px;
+  color: var(--muted);
+  font-size: .95rem;
+  scroll-margin-bottom: 175px;
+}
+#thinking .pulse {
+  flex: 0 0 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+}
+#thinking .elapsed {
+  font-variant-numeric: tabular-nums;
+  font-size: .85rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #thinking .pulse {animation: tutor-pulse 1.6s ease-out infinite}
+}
+@keyframes tutor-pulse {
+  from {box-shadow: 0 0 0 0 #103c2a55}
+  to {box-shadow: 0 0 0 6px #103c2a00}
+}
 .messages {
   display: flex;
   flex-direction: column;

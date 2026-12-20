@@ -811,6 +811,47 @@ function bindAttachments() {
   remove.onclick = () => { fileInput.value = ""; fileInput.onchange(); add.focus(); };
 }
 
+function describeTask(question, hasFile) {
+  if (hasFile) return "Considering your attachment…";
+  if (/\bhints?\b/i.test(question)) return "Working out a hint…";
+  if (/\b(quiz|test) me\b|practice questions?/i.test(question)) return "Preparing practice questions…";
+  const pair = question.match(/^(?:please )?(?:compare|contrast|(?:what is|what’s|what's) the difference between) ([\p{L}\d -]{1,28}?) (?:and|with|to) ([\p{L}\d -]{1,28})[?.!]?$/iu);
+  if (pair) return "Comparing " + pair[1] + " and " + pair[2] + "…";
+  if (/\b(compare|contrast|versus|vs|differences?)\b/i.test(question)) return "Working through the comparison…";
+  if (/\b(calculate|compute|solve|equation|formula)\b/i.test(question)) return "Working through the calculation…";
+  if (/\b(summari[sz]e|summary|recap)\b/i.test(question)) return "Pulling together the key points…";
+  return "Considering your question alongside the module materials…";
+}
+
+function showThinking(question, hasFile, signal) {
+  const row = document.createElement("div");
+  row.id = "thinking";
+  row.innerHTML = '<span class="pulse" aria-hidden="true"></span><span role="status">Thinking…</span><span class="elapsed" aria-hidden="true"></span>';
+  const label = row.querySelector('[role="status"]');
+  const elapsed = row.querySelector(".elapsed");
+  $("#messages").append(row);
+  row.scrollIntoView({ block: "center" });
+
+  // The API returns one complete reply. These are elapsed-time cues only.
+  const task = describeTask(question, hasFile);
+  const start = performance.now();
+  const timer = setInterval(() => {
+    const seconds = Math.floor((performance.now() - start) / 1000);
+    const message = seconds >= 25 ? "Still working on your answer…"
+      : seconds >= 10 ? "Preparing a response…"
+      : seconds >= 2 ? task : "Thinking…";
+    if (label.textContent !== message) label.textContent = message;
+    elapsed.textContent = seconds + "s";
+  }, 1000);
+  function stop() {
+    clearInterval(timer);
+    signal.removeEventListener("abort", stop);
+    row.remove();
+  }
+  signal.addEventListener("abort", stop);
+  return stop;
+}
+
 let chatGeneration = 0;
 async function chat(m, preview = false, recent = null) {
   const config = preview ? m.draft : m.published;
@@ -995,11 +1036,7 @@ async function chat(m, preview = false, recent = null) {
       let accepted = false;
       lockComposer(true);
       status.textContent = "";
-      $("#messages").insertAdjacentHTML(
-        "beforeend",
-        '<p id="thinking" role="status">Finding module evidence and preparing an answer…</p>',
-      );
-      $("#thinking").scrollIntoView({block:"center"});
+      const stopThinking = showThinking(question, Boolean(file || attachments.length), signal);
       try {
         if (!state.pending && file) {
           attachments = [{ filename: file.name, data: await blobBase64(file) }];
@@ -1040,7 +1077,6 @@ async function chat(m, preview = false, recent = null) {
           notify(r.error.message + (replaces ? " Your original exchange is unchanged." : ""));
       } catch (error) {
         if (!current()) return;
-        $("#thinking")?.remove();
         sending = false;
         const code = error.code?.replace(/^functions\//, "");
         const rejected = ["invalid-argument", "failed-precondition", "permission-denied", "unauthenticated", "resource-exhausted", "not-found", "aborted"].includes(code);
@@ -1054,6 +1090,8 @@ async function chat(m, preview = false, recent = null) {
         throw Error(
           `${error.message} Your question remains in the box. Submitting it again uses the same request ID.`,
         );
+      } finally {
+        stopThinking();
       }
     }, e.submitter);
   };
