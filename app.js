@@ -1262,9 +1262,19 @@ function bindHistoryDrag(history, current, moveChat, moveTopic) {
           if (!destination || branch?.contains(row) ||
               (zone !== "inside" && !!destination.pinned !== !!source.pinned)) row = null;
         }
+      } else if (node.closest(".chat-row")) {
+        row = node.closest(".chat-row");
+        const id = row.querySelector("[data-conversation]")?.dataset.conversation;
+        const destination = state.conversations.find(c => c.id === id);
+        if (!destination || destination === source || !!destination.pinned !== !!source.pinned) {
+          row = null;
+        } else {
+          const rect = row.getBoundingClientRect();
+          zone = y < rect.top + rect.height / 2 ? "before" : "after";
+        }
       } else {
         row = node.closest(".topic")?.querySelector(":scope > .history-row") ||
-          (node.closest("[data-recent],.chat-row") && history.querySelector("[data-recent]"));
+          (node.closest("[data-recent]") && history.querySelector("[data-recent]"));
         if ((row?.dataset.dropTopic || null) === (source.topic || null)) row = null;
       }
     }
@@ -1290,13 +1300,14 @@ function bindHistoryDrag(history, current, moveChat, moveTopic) {
     const chat = source, row = target, zone = position;
     clear();
     if (!chat || !row?.isConnected || !current()) return;
-    const topic = row.dataset.dropTopic || null;
-    if (draggingTopic) return run(() => moveTopic(chat,topic,zone));
+    if (draggingTopic) return run(() => moveTopic(chat,row.dataset.dropTopic || null,zone));
+    const anchor = row.querySelector("[data-conversation]")?.dataset.conversation;
+    const topic = row.dataset.dropTopic || row.closest(".topic")?.querySelector(":scope > [data-drop-topic]")?.dataset.dropTopic || null;
     run(async () => {
-      await moveChat(chat,topic);
+      await moveChat(chat,topic,anchor ? {target:anchor,position:zone} : {});
       if (!current()) return;
       history.querySelector('[data-conversation="'+CSS.escape(chat.id)+'"]')?.scrollIntoView({block:"nearest"});
-      notify("Moved to " + (state.topics.find(t => t.id === topic)?.name || "Recent conversations") + ".");
+      notify(anchor ? "Conversation order saved." : "Moved to " + (state.topics.find(t => t.id === topic)?.name || "Recent conversations") + ".");
     });
   }
   history.ondragstart = e => {
@@ -1429,13 +1440,23 @@ function bindHistory(m, preview, current) {
     } finally { delete item.moving; }
   }
 
-  async function moveChat(c,topic) {
-    if (c.moving) throw Error("A move is already in progress.");
+  async function moveChat(c,topic,placement={}) {
+    if (state.conversations.some(item=>item.moving)) throw Error("A move is already in progress.");
     c.moving = true;
-    try { await api("moveConversation",{...scope,conversation:c.id,topic}); }
+    let result;
+    try { result = await api("moveConversation",{...scope,conversation:c.id,topic,...placement}); }
     finally { delete c.moving; }
     if (!current()) return;
     c.topic = topic;
+    if (result.order) {
+      const order = new Map(result.order.map((id,i)=>[id,i]));
+      for (const chat of state.conversations) {
+        if (order.has(chat.id)) chat.sidebarOrder = order.get(chat.id);
+      }
+    } else {
+      c.sidebarOrder = null;
+    }
+    state.conversations.sort((a,b)=>(a.sidebarOrder ?? -1) - (b.sidebarOrder ?? -1));
     if (c.id === state.conversation) {
       state.topic = topic;
       if (select) select.value = topic || "";
@@ -1839,7 +1860,9 @@ async function chat(m, preview = false, recent = null) {
           const before = editIndex>=0 ? state.messages.slice(0,editIndex) : state.messages;
           state.messages = [...before.filter(x=>x.id!==request), {...r, question, id:request}];
           const title = currentConversation?.title || question.slice(0,90);
-          recent = [{...currentConversation, id:conversation,title,preview,topic:state.topic}, ...state.conversations.filter(x=>x.id!==conversation)];
+          recent = currentConversation?.sidebarOrder != null
+            ? state.conversations
+            : [{...currentConversation, id:conversation,title,preview,topic:state.topic}, ...state.conversations.filter(x=>x.id!==conversation)];
         } else {
           const messages = await api("messages", { module: m.id, conversation, preview });
           if (!current()) return;
