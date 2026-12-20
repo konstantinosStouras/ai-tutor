@@ -317,6 +317,24 @@ textarea:focus-visible {
   gap:4px 10px;
   margin-top:6px;
 }
+.module-usage button.daily-participation {
+  display:block; padding:4px 0; border:0; background:none; text-align:left;
+  color:#15563e; font-size:14px; text-decoration:underline; text-underline-offset:3px;
+  white-space:normal;
+}
+.module-usage button.daily-participation:hover { color:#092e20; text-decoration-thickness:2px; }
+.module-usage button.daily-participation:disabled { text-decoration:none; cursor:default; }
+.participant-dialog { max-width:520px; padding:clamp(16px,4vw,28px); color:#172f25; background:#fffdf8; }
+.participant-dialog form { float:right; margin-left:12px; }
+.participant-dialog form button { padding:0; width:34px; height:34px; font-size:24px; color:#a32525; }
+.participant-dialog h2 { margin:0 0 6px; font-size:22px; }
+.participant-dialog .muted { margin:0; overflow-wrap:anywhere; }
+.participant-dialog [role=status] { font-weight:600; }
+.participant-dialog table { width:100%; table-layout:fixed; margin-bottom:16px; }
+.participant-dialog table[hidden] { display:none; }
+.participant-dialog :is(th,td) { padding:10px 6px; overflow-wrap:anywhere; text-align:left; }
+.participant-dialog :is(th,td):last-child { width:100px; text-align:right; font-variant-numeric:tabular-nums; }
+.participant-dialog small { display:block; color:#53635b; }
 .module-usage .daily-participation:not(:empty) { font-weight:600; line-height:1.45; margin:8px 0; }
 .module-usage .usage-previews:not(:empty) { border-top:1px solid #d5e0d9; padding-top:8px; margin:8px 0; font-size:13px; line-height:1.45; color:#405849; }
 .module-usage .usage-breakdown { margin:10px 0; font-size:13px; }
