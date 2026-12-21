@@ -309,6 +309,13 @@ textarea:focus-visible {
   font-size:14px;
   font-variant-numeric:tabular-nums;
 }
+.module-usage .review-date {
+  display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px;
+  margin:12px 0 0; padding-top:12px; border-top:1px solid var(--line);
+}
+.module-usage .review-date label { display:grid; gap:6px; flex:1 1 152px; min-width:0; font-size:13px; font-weight:600; }
+.module-usage .review-date input { width:100%; min-width:0; height:38px; padding:6px 8px; font-size:14px; color:inherit; }
+.module-usage .review-date button { padding:7px 12px; min-height:38px; font-size:14px; }
 .module-usage.near-limit { --usage-color:#984017; }
 .module-usage .usage-counts {
   display:flex;
