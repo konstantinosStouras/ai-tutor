@@ -546,6 +546,8 @@ function showModuleUsage(m, anchor, signal) {
     <details class="class-list">
       <summary style="cursor:pointer">Class list for participation reports</summary>
       <p>Active enrolments are included automatically. Add students who have never joined by uploading Excel or pasting below.</p>
+      <button type="button" class="class-template">Download Excel template</button>
+      <p>Enter one student per row below the headings. Leave unused rows blank.</p>
       <label>Upload class list from Excel
         <input type="file" accept=".xlsx" disabled style="width:100%;min-width:0">
       </label>
@@ -557,9 +559,19 @@ function showModuleUsage(m, anchor, signal) {
   anchor.after(box);
   const reviewDate = box.querySelector(".review-date");
   const list = box.querySelector(".class-list");
-  const input = list.querySelector("textarea"), save = list.querySelector("button");
+  const input = list.querySelector("textarea"), save = list.querySelector("button:not(.class-template)");
   const message = list.querySelector("small");
   const upload = list.querySelector('input[type="file"]');
+  const template = list.querySelector(".class-template");
+  template.onclick = async () => {
+    template.disabled = true;
+    try {
+      const {downloadClassTemplate} = await import("./class-list.js?v=2");
+      await downloadClassTemplate(m.classSize);
+    } catch {
+      message.textContent = "Could not download the template. Please try again.";
+    } finally { template.disabled = false; }
+  };
   function busy(value) {
     upload.disabled = input.disabled = save.disabled = value;
   }
@@ -570,7 +582,7 @@ function showModuleUsage(m, anchor, signal) {
     busy(true);
     message.textContent = "Reading workbook…";
     try {
-      const {readRoster} = await import("./class-list.js?v=1");
+      const {readRoster} = await import("./class-list.js?v=2");
       const {people,sheet} = await readRoster(file,m.classSize || 500);
       if (signal.aborted) return;
       input.value = people.map(p=>p.name+"\t"+p.email).join("\n");
