@@ -326,6 +326,8 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
   dialog.innerHTML = `<form method="dialog"><button aria-label="Close participation list">×</button></form>
     <h2 id="participants-heading">Student participation ${historical ? "· " : ""}${esc(dayLabel)}</h2>
     <p class="muted"></p><p role="status">Loading participation…</p>
+    <button class="primary export-activity" type="button" hidden>Export to Excel</button>
+    <small class="export-progress" aria-live="polite"></small>
     <table hidden><thead><tr><th scope="col">Student</th><th scope="col">Questions</th></tr></thead><tbody></tbody></table>
     <small></small>`;
   dialog.querySelector(".muted").textContent = cfg(m).title;
@@ -342,6 +344,52 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
   const title = review.querySelector("h3");
   const turns = review.querySelector(".daily-turns");
   let generation = 0;
+  const exportButton = dialog.querySelector(".export-activity");
+  const progress = dialog.querySelector(".export-progress");
+  async function download(students,day) {
+    clearTimeout(timer);
+    const current = ++generation;
+    const valid = () => current === generation && dialog.open && !signal.aborted;
+    exportButton.disabled = true;
+    table.inert = true;
+    progress.textContent = "Preparing Excel file…";
+    const end = range ? endDay : day;
+    const rows = [];
+    try {
+      const {activityWorkbook} = await import("./activity-excel.js?v=1");
+      for (let i=0;i<students.length;i+=3) {
+        if (!valid()) return;
+        const batch = await Promise.all(students.slice(i,i+3).map(async student=>{
+          const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant,day,...period});
+          if (data.day !== day || (data.endDay ?? data.day) !== end || data.exchanges.length !== student.questions) {
+            throw Error("changed");
+          }
+          return {name:student.name,exchanges:data.exchanges};
+        }));
+        rows.push(...batch);
+        progress.textContent = `Preparing Excel file · ${rows.length} of ${students.length} students`;
+      }
+      if (!valid()) return;
+      const bytes = await activityWorkbook(cfg(m).title,day,end,rows);
+      if (!valid()) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+      link.download = "Student-activity-"+day+(range ? "-to-"+end : "")+".xlsx";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      progress.textContent = "Download started. Keep this file private.";
+    } catch (error) {
+      if (valid()) progress.textContent = error.message === "changed"
+        ? "Participation changed. Reopen the report to export the latest results."
+        : "Could not export all questions. Please try again.";
+    } finally {
+      if (valid()) {
+        table.inert = false;
+        exportButton.disabled = false;
+        if (!historical) timer = setTimeout(load,60000);
+      }
+    }
+  }
   function showList(trigger) {
     ++generation;
     clearTimeout(timer);
@@ -359,6 +407,8 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
     const current = ++generation;
     clearTimeout(timer);
     review.querySelector("button").onclick = () => showList(trigger);
+    exportButton.hidden = true;
+    progress.textContent = "";
     table.hidden = note.hidden = status.hidden = true;
     review.hidden = false;
     dialog.classList.add("reviewing-student");
@@ -431,6 +481,8 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
         if (focused && focused === student.participant) button.focus({preventScroll:true});
         row.insertCell().textContent = student.questions.toLocaleString("en-IE");
       }
+      exportButton.hidden = !n || !complete;
+      exportButton.onclick = () => download(students,day);
       table.hidden = !n;
       note.textContent = historical
         ? "Only retained student exchanges are shown. Select a name to see questions and answers."
@@ -441,6 +493,7 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
       if (!dialog.open || signal.aborted || current !== generation) return;
       table.hidden = true;
       body.replaceChildren();
+      exportButton.hidden = true;
       status.textContent = "Could not load student participation. Close and reopen to retry.";
       note.textContent = "";
     }
