@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      if (["www.stouras.com", "stouras.com"].includes(location.hostname) &&
+          /^\/ai-tutor(?:\/index\.html|\/)?$/.test(location.pathname)) {
+        location.replace("https://ucd-ai-tutor.web.app/" + location.search + location.hash);
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/ai-tutor/favicon.svg?v=owl1" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
