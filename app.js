@@ -1,7 +1,7 @@
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
-import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221graphics1";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221previews1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
@@ -688,7 +688,7 @@ async function admin(m, tab = "overview", reviewGroup) {
       <label>Audience<select name="audience"><option value="instructors">Private, instructor only (default)</option><option value="students">Student retrieval</option></select></label>
       <label id="replacement">Replace an existing student file<select name="replaces"><option value="">Add as new</option></select></label>
       <label class="check" id="visual-option" hidden><input type="checkbox" name="visual" checked>Read visuals on every PDF page and visible PowerPoint slide. Each image goes to your configured provider and can incur a charge. Large files take longer.</label>
-      <label class="check" id="keep-option"><input type="checkbox" name="keepOriginal">Keep a private copy of the original after indexing. Otherwise the tutor deletes its copy after success. Searchable text, AI descriptions and citations remain. Your source folder is never changed.</label>
+      <label class="check" id="keep-option"><input type="checkbox" name="keepOriginal">Keep a private copy of the original after indexing. Otherwise the tutor deletes its copy after success. Private page, slide or excerpt previews remain with searchable text, AI descriptions and citations. Your source folder is never changed.</label>
       <label class="check"><input type="checkbox" name="authorized" required> I am authorized to use these materials for this module and to send the selected text and page images to the configured providers.</label>
       <button class="primary" id="submit-materials">Upload files</button><p id="upload-progress" role="status"></p><ul id="upload-errors"></ul></form>
       <div class="actions"><a class="button primary" href="#/admin/${m.id}/build">Review & build →</a></div>
@@ -1266,6 +1266,7 @@ $("#source").addEventListener("click",event=>{
   if(!zoomed)frame.scrollLeft=frame.scrollTop=0;
 });
 $("#source").addEventListener("close",()=>{
+  if(!$("#source").open)$("#source-content").replaceChildren();
   $("#source").classList.remove("reading");
   $("#source").removeAttribute("aria-labelledby");
 });

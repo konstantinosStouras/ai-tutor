@@ -340,7 +340,7 @@ export function sourcePage(records,message,esc){
     const num=/^Figure (\d+)/i.exec(c.label)?.[1];
     if(num)return figures.has(num);
     if(/table/i.test(c.label))return table;
-    if(/^Page \d+$/i.test(c.label))return false;
+    if(/^(?:(?:Page|Slide) \d+|Formatted excerpt)$/i.test(c.label))return false;
     return calculation && /[=×/]|rate of|coefficient/i.test(c.alt);
   });
   const diagram=c=>{
@@ -351,7 +351,14 @@ export function sourcePage(records,message,esc){
   };
   const more=(title,body)=>body?'<details class="clip-extra"><summary>'+title+'</summary>'+body+'</details>':"";
   const context=brokenMath(page)?"":original();
-  if(!focus.length)return (brokenMath(page)?clips.map(diagram).join(""):context+more("View PDF image",clips.map(diagram).join("")));
+  if(!focus.length){
+    const panels=clips.map(diagram).join("");
+    const label=clips[0].label==="Formatted excerpt"?"View formatted excerpt":
+      /^Slide /.test(clips[0].label)?"View slide":"View PDF image";
+    if(!context)return panels;
+    const show=table||figures.size||calculation||/\b(?:chart|diagram|graph|image|illustration|slide|plot|matrix)s?\b/i.test(question);
+    return show?panels+more("Read source text",context):more(label,panels)+context;
+  }
   const highlights=focus.map(c=>{
     if(/table/i.test(c.label)){
       const rows=evidence(page,message,records).filter(r=>r.row);

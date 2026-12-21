@@ -93,3 +93,12 @@ test("a broken symbol font yields the original formula and readable notation",()
  const html=sourcePage([{locator:"Page 13",text,clips:[{label:"Waiting",alt:"W = τ × ρ",data:"YQ=="}]}],{question:"Calculate waiting time."},x=>x);
  assert.match(html,/W = τ × ρ/);assert.doesNotMatch(html,/\uf0f1/);
 });
+
+test("automatic previews use clear labels and open for visual questions",()=>{
+  for(const [label,action] of [["Page 3","View PDF image"],["Slide 2","View slide"],["Formatted excerpt","View formatted excerpt"]]){
+    const records=[{locator:label,text:"Review the trade-offs here.",clips:[{label,alt:"Course source",data:"YQ=="}]}];
+    const html=q=>sourcePage(records,{question:q,answer:"Review the trade-offs here."},s=>s);
+    assert.ok(html("Explain these trade-offs").includes("<summary>"+action+"</summary>"));
+    assert.ok(html("Explain this chart").startsWith('<figure class="pdf-clip">'));
+  }
+});
