@@ -714,7 +714,7 @@ const reviewGroups = [
   ["instructor", "View as Student", "Instructor questions in View as Student"],
   ["draft", "Draft previews", "Instructor draft previews"],
 ];
-async function admin(m, tab = "overview", reviewGroup) {
+async function admin(m, tab = "overview", reviewGroup, period = "") {
   if (!m.manage) throw Error("You cannot manage this module.");
   const c = m.draft;
   const sequence = renderSequence;
@@ -803,13 +803,27 @@ async function admin(m, tab = "overview", reviewGroup) {
   if (tab === "analytics") {
     const [group, label] = reviewGroups.find(([key]) => key === reviewGroup) || reviewGroups[0];
     const students = group === "students";
-    const a = await api("analytics", { module: m.id, group });
+    const [from, to] = /^(?:\d{4}-\d{2}-\d{2})?_(?:\d{4}-\d{2}-\d{2})?$/.test(period)
+      ? period.split("_") : ["", ""];
+    const filtered = Boolean(from || to);
+    const suffix = filtered ? "/" + from + "_" + to : "";
+    const path = "/admin/" + m.id + "/analytics/" + group;
+    const a = await api("analytics", { module: m.id, group, from, to });
+    if (filtered && (a.from !== from || a.to !== to)) throw Error("Date filter unavailable. Please refresh.");
     if (!students && a.group !== group) throw Error("Instructor analytics are unavailable. Please refresh.");
     content = `<nav class="tabs" aria-label="Analytics groups">${reviewGroups.map(([key,name]) =>
-      `<a href="#/admin/${m.id}/analytics/${key}" ${key === group ? 'class="active" aria-current="page"' : ""}>${name}</a>`
+      `<a href="#/admin/${m.id}/analytics/${key}${suffix}" ${key === group ? 'class="active" aria-current="page"' : ""}>${name}</a>`
     ).join("")}</nav>
     <h2>${students ? "Module usage" : label + " history"}</h2>
-    ${students ? "" : `<p>Includes all retained ${group === "draft" ? "draft previews" : "View as Student conversations"} in this module. Excluded from student analytics and daily quotas.</p>`}
+    ${students ? "" : `<p>Includes retained ${group === "draft" ? "draft previews" : "View as Student conversations"} in this module. Excluded from student analytics and daily quotas.</p>`}
+    <form id="analytics-range" class="actions" style="align-items:end;margin-bottom:16px">
+      <label style="margin:0">From (UTC)<input type="date" name="from" max="${utcDay()}" value="${from}"></label>
+      <label style="margin:0">To (UTC)<input type="date" name="to" max="${utcDay()}" value="${to}"></label>
+      <button class="primary" type="submit">Apply dates</button>
+      <a class="button" href="#${path}">All dates</a>
+      <button type="button" id="analytics-csv" style="margin-left:auto">Export CSV</button>
+    </form>
+    <p class="muted" id="analytics-period" role="status">${label} · ${filtered ? (from || "First record") + " to " + (to || "today") + " inclusive (UTC)" : "All dates (UTC)"}</p>
     <div class="metrics">${[
       students ? ["Active students", a.students] : ["Active instructors", a.instructors],
       ["Conversations", a.conversations],
@@ -824,7 +838,7 @@ async function admin(m, tab = "overview", reviewGroup) {
       .join(
         "",
       )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p>
-    ${students ? `<h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p>`
+    ${filtered ? "" : students ? `<h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p>`
       : `<h3>Questions today (UTC)</h3><p>${group === "draft" ? a.todayPreviews : a.todayInstructorQuestions}</p>`}
     <h3>Questions over time</h3><table><thead><tr><th>Date (UTC)</th><th>Questions</th></tr></thead><tbody>${
       Object.entries(a.days)
@@ -832,11 +846,30 @@ async function admin(m, tab = "overview", reviewGroup) {
         .map(([day, count]) => `<tr><td>${day}</td><td>${count}</td></tr>`)
         .join("") || "<tr><td>No activity yet.</td></tr>"
     }</tbody></table><h3>Feedback & reported issues</h3>${a.feedback.map((f) => `<article class="card"><strong>${esc(f.rating)}</strong><p>${esc(f.question)}</p><p>${esc(f.issue)}</p></article>`).join("") || "<p>No feedback yet.</p>"}`;
-    if (students && a.todayQuestions >= a.dailyQuota * 0.8)
+    panel = { bind() {
+      const form = $("#analytics-range"), download = $("#analytics-csv");
+      const start = form.elements.from, end = form.elements.to;
+      form.oninput = () => {
+        end.setCustomValidity(start.value && end.value && start.value > end.value
+          ? "Choose an end date on or after the start date." : "");
+        download.disabled = start.value !== from || end.value !== to || !form.checkValidity();
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        location.hash = path + (start.value || end.value ? "/" + start.value + "_" + end.value : "");
+      };
+      download.onclick = () => {
+        const name = {students:"students", instructor:"view-as-student", draft:"draft-previews"}[group];
+        const range = filtered ? (from || "first") + "_to_" + (to || "today") : "all-dates";
+        const code = String(c.code || m.id).replace(/[^a-z0-9_-]+/gi, "-");
+        downloadCsv(a.reportCsv, `${code}-${m.id}-${name}-${range}.csv`);
+      };
+    }};
+    if (!filtered && students && a.todayQuestions >= a.dailyQuota * 0.8)
       content =
         `<div class="warning">Usage warning: ${a.todayQuestions} of ${a.dailyQuota} daily questions used. The server will enforce the daily request quota.</div>` +
         content;
-    if (students) content +=
+    if (!filtered && students) content +=
       '<section class="card"><h3>Improve your tutor</h3><p>Explicitly send up to 80 module questions without student identifiers to your provider for draft improvement suggestions. This does not train a model or change published instructions.</p><button data-action="suggestImprovements">Suggest tutor improvements</button><div id="improvement-suggestions"></div></section>';
   }
   if (sequence !== renderSequence) return;
@@ -1265,12 +1298,15 @@ const actions = {
 };
 async function downloadExport(module, review = false, reviewGroup) {
   const r = await api("export", { module, review, ...(reviewGroup ? {reviewGroup} : {}) });
+  downloadCsv(r.csv, `module-${module}${reviewGroup ? "-" + reviewGroup : ""}-questions.csv`);
+}
+function downloadCsv(data, filename) {
   const url = URL.createObjectURL(
-    new Blob(["\uFEFF" + r.csv], { type: "text/csv;charset=utf-8" }),
+    new Blob(["\uFEFF" + data], { type: "text/csv;charset=utf-8" }),
   );
   const a = document.createElement("a");
   a.href = url;
-  a.download = `module-${module}${reviewGroup ? "-" + reviewGroup : ""}-questions.csv`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -2865,7 +2901,7 @@ async function render() {
       "This module is unavailable to your account. Ask your instructor to enroll you.",
     );
   if (seq !== renderSequence) return;
-  if (kind === "admin") await admin(m, tab, chatId);
+  if (kind === "admin") await admin(m, tab, chatId, requestId);
   else if (kind === "t" || kind === "preview") {
     if (kind === "t" && m.slug && m.published)
       history.replaceState(null, "", studentPath(m.slug));
