@@ -312,10 +312,14 @@ function confirmDeletion(m) {
   dialog.showModal();
 }
 const utcDay = (time=Date.now()) => new Date(time).toISOString().slice(0,10);
-function showDailyParticipants(m, signal, selectedDay = null) {
+function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedDay) {
+  const range = selectedDay !== endDay;
+  const size = m.classSize || m.studentCount;
+  const period = range ? {endDay} : {};
   const historical = selectedDay && selectedDay !== utcDay();
-  const dayLabel = historical ? new Date(selectedDay+"T00:00:00Z").toLocaleDateString("en-GB",
-    {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})+" UTC" : "today";
+  const formatDay = day => new Date(day+"T00:00:00Z").toLocaleDateString("en-GB",
+    {day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+  const dayLabel = historical ? formatDay(selectedDay)+(range ? " – "+formatDay(endDay) : "")+" UTC" : "today";
   const dialog = document.createElement("dialog");
   dialog.className = "participant-dialog";
   dialog.setAttribute("aria-labelledby","participants-heading");
@@ -365,9 +369,9 @@ function showDailyParticipants(m, signal, selectedDay = null) {
     const valid = () => current === generation && dialog.open && !signal.aborted;
     async function read() {
       try {
-        const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant,day});
+        const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant,day,...period});
         if (!valid()) return;
-        if (data.day !== day) return showList(trigger);
+        if (data.day !== day || (range && data.endDay !== endDay)) return showList(trigger);
         const exchanges = data.exchanges;
         const summary = document.createElement("p");
         summary.className = "muted";
@@ -375,7 +379,7 @@ function showDailyParticipants(m, signal, selectedDay = null) {
         const cards = exchanges.map((r,i)=>{
           const card = document.createElement("article");
           const pending = r.status === "pending";
-          card.innerHTML = `<small>Question ${i+1} · ${esc(new Date(r.at).toLocaleTimeString("en-GB",{timeZone:"UTC",hour:"2-digit",minute:"2-digit"}))}</small>
+          card.innerHTML = `<small>Question ${i+1} · ${esc(new Date(r.at).toLocaleString("en-GB",{timeZone:"UTC",...(range ? {day:"numeric",month:"short",year:"numeric"} : {}),hour:"2-digit",minute:"2-digit"}))}</small>
             <h4 dir="auto">${esc(r.question)}</h4>
             ${r.studentRemoved ? '<p class="muted">Removed or superseded in the student’s chat.</p>' : ""}
             <strong>Tutor answer</strong>
@@ -405,12 +409,13 @@ function showDailyParticipants(m, signal, selectedDay = null) {
     const focused = document.activeElement?.dataset.participant;
     let delay = 60000;
     try {
-      const {students,total,day} = await api("dailyParticipants",{module:m.id,...(historical ? {day:selectedDay} : {})});
-      if (historical && day !== selectedDay) throw Error("Date mismatch");
+      const {students,total,day,endDay:returnedEnd} = await api("dailyParticipants",{module:m.id,...(historical ? {day:selectedDay,...period} : {})});
+      if (historical && (day !== selectedDay || (range && returnedEnd !== endDay))) throw Error("Date mismatch");
       if (!dialog.open || signal.aborted || current !== generation) return;
       const n = students.length;
       const complete = students.reduce((sum,row)=>sum+row.questions,0) === total;
       status.textContent = !complete ? "Some earlier questions have no participation details."
+        : range ? `${n}${size ? " of "+size : ""} ${!size && n === 1 ? "student" : "students"} asked at least one question · ${total.toLocaleString("en-IE")} question${total === 1 ? "" : "s"}`
         : !n ? (historical ? "No student questions are retained for this date." : "No students have asked a question today.")
         : `${n} student${n === 1 ? "" : "s"} · ${total.toLocaleString("en-IE")} question${total === 1 ? "" : "s"}`;
       body.replaceChildren();
@@ -457,17 +462,26 @@ function showModuleUsage(m, anchor, signal) {
     <button type="button" class="daily-participation" aria-haspopup="dialog" title="View student names and question counts" disabled></button>
     <small></small>
     <form class="review-date">
-      <label>Student activity by date (UTC)<input type="date" name="day" required max="${utcDay()}" value="${utcDay(Date.now()-86400000)}"></label>
+      <strong style="flex-basis:100%">Student activity (UTC)</strong>
+      <label>From<input type="date" name="day" required max="${utcDay()}" value="${utcDay(Date.now()-86400000)}"></label>
+      <label>To (optional)<input type="date" name="endDay" max="${utcDay()}"></label>
       <button type="submit">Review</button>
+      <small style="flex-basis:100%">Both dates are included. Leave To blank to review one day.</small>
     </form>`;
   anchor.after(box);
   const reviewDate = box.querySelector(".review-date");
   const picker = reviewDate.elements.day;
-  picker.onfocus = () => { picker.max = utcDay(); };
+  const until = reviewDate.elements.endDay;
+  function updateDates() {
+    picker.max = until.max = utcDay();
+    until.min = picker.value;
+  }
+  picker.oninput = picker.onfocus = until.onfocus = updateDates;
+  updateDates();
   reviewDate.onsubmit = event => {
     event.preventDefault();
-    picker.max = utcDay();
-    if (reviewDate.reportValidity()) showDailyParticipants(m,signal,picker.value);
+    updateDates();
+    if (reviewDate.reportValidity()) showDailyParticipants(m,signal,picker.value,until.value || picker.value);
   };
   const counts = box.querySelector(".usage-counts");
   const bar = box.querySelector("progress");
