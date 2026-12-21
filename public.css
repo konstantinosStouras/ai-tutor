@@ -14,6 +14,7 @@ h1,h2 { color:#103c2a; line-height:1.13; font-family:Georgia,serif; font-weight:
 h1 { font-size:clamp(2.5rem,5vw,3.8rem); margin:.6rem 0 1.4rem; letter-spacing:-.03em }
 h2 { font-size:clamp(1.6rem,3vw,2.1rem); margin:2.2rem 0 .75rem }
 p { margin:.6rem 0 1rem }
+main p:not(.label), main li { text-align:justify; hyphens:auto }
 .label { color:#775625; font-size:.8rem; font-weight:750; letter-spacing:.13em; text-transform:uppercase }
 .lead { font: 1.35rem/1.52 Georgia,serif; max-width:42rem }
 aside { padding: .4rem 1.5rem 1rem; margin-top: 2rem; background: #eaf1e9; border-radius: .75rem }

@@ -48,6 +48,11 @@ h3 {
 p {
   margin: 8px 0 16px;
 }
+p:where(:not(.login-card p, .welcome p, .label, .empty, .ai-note, [role="status"], [role="alert"])),
+.tutor-prose li {
+  text-align: justify;
+  hyphens: auto;
+}
 a {
   color: var(--green);
 }
