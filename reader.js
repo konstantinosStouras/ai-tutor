@@ -15,6 +15,61 @@ function readable(value) {
     .replace(/(?:©|\bCopyright\b(?:\s*\(c\))?)\s*(?:\d{4}(?:[-–]\d{2,4})?\s*)?(?:by\s+)?(?:\p{Lu}[\p{L}.'’&-]*[ ,]*?)(?:\s+\p{Lu}[\p{L}.'’&-]*){0,8}\s*(?:\d{4})?\.?(?=\r?\n|$)/gmu," ")
     .replace(/\ball rights reserved\.?/gi," "));
 }
+// Normalise displayed source text and evidence together, before computing offsets.
+function displayText(value, source) {
+  let text=readable(value);
+  if(visual(source)) text=text.replace(/\*\*([^*]+?)\*\*/g,"$1").replace(/\*\*(?=\s|$)/g,"");
+  if(/^Page \d+/.test(source.locator)){
+    // Only join known extraction errors. Single letters can be variables.
+    text=text.replace(/\b(j ust|d id|week end|good s|ei- ther|an d|th e|w ith|fr om|fo r|wh ich|ple ase)\b/gi,
+      word=>word.replace(/[- ]/g,"")).replace(/(\w) +([’']s)\b/g,"$1$2");
+    // Disambiguate collapsed fractions only for an identifiable equation.
+    if(/\b(?:newsvendor|underage|overage|critical ratio)\b/i.test(text+" "+source.filename)){
+      text=text.replace(/\bCR\s*:?=\s*C\s*[uᵤ]\s*C\s*[uᵤ]\s*\+\s*C\s*[oₒ]\b/gi,"CR = Cᵤ / (Cᵤ + Cₒ)")
+        .replace(/\bC\s+u\b/g,"Cᵤ").replace(/\bC\s+o\b/g,"Cₒ");
+    }
+  }
+  return text;
+}
+
+// Exact labels in the answer can be scattered across a long visual description.
+function preciseMatches(text,message,matches,visualSheet){
+  const answer=clean([message.answer,message.answerEnglish].join(" "));
+  const literal=[];
+  if(visualSheet){
+    for(const m of answer.matchAll(/[“"]([^”"\n]{3,110})[”"]|\b\d{1,2}:\d\d\b/g)){
+      const term=m[1]||m[0], at=text.toLowerCase().indexOf(term.toLowerCase());
+      if(at>=0)literal.push({text:text.slice(at,at+term.length)});
+    }
+    for(const m of text.matchAll(/[“"]([^”"\n]{3,100})[”"]/g)){
+      const term=m[1];
+      if(terms(term).length && normalized(answer).includes(normalized(term)) &&
+         !literal.some(hit=>hit.text===term))literal.push({text:term});
+    }
+    if(literal.length>=2)return literal;
+  }
+  const keywords=new Set(terms(answer));
+  const useful=matches.filter(m=>{
+    const words=[...new Set(terms(m.text))];
+    const overlap=words.filter(w=>keywords.has(w)).length;
+    return m.score>=10000 || (overlap>=2 && overlap>=words.length*.32);
+  });
+  return [...literal,...(useful.length?useful:matches).slice(0,3)];
+}
+
+function equations(text,message){
+  if(!/\b(?:calculate|compute|formula|equation|critical ratio|optimal order)\b/i.test(message.question||""))return [];
+  return [...text.matchAll(/Cᵤ\s*=\s*r\s*[−–-]\s*c\b|Cₒ\s*=\s*c\s*[−–-]\s*s\b|CR\s*=\s*Cᵤ\s*\/\s*\(Cᵤ\s*\+\s*Cₒ\)|\bQ\s*=\s*μ\s*\+\s*z\s*[·×*]?\s*σ/gu)]
+    .map(m=>({text:m[0],start:m.index,end:m.index+m[0].length,score:100}));
+}
+
+// Reflow authorised Word text instead of shrinking the fixed-width raster.
+function wordPreview(records,esc){
+  const text=displayText(records[0].pageText||records.map(r=>r.text).join(" "),records[0]);
+  const blocks=text.split(/(?<=[.!?])\s+(?=\p{Lu})|(?<=:)\s+(?=[\p{Lu}][^:]{1,55}:)|\s+(?=Reduce [\p{Lu}][^→]{1,45}→)|\s+(?=[•▪●])/u);
+  return '<article class="word-preview" dir="auto">'+blocks.map(s=>'<p>'+esc(s)+'</p>').join("")+'</article>';
+}
+
 const slideTitle = /^[\p{Lu}\d\s()&,:/’'‐–—-]{12,180}(?=\s+\p{Lu}\p{Ll})/u;
 export const place = s => s.locator.replace(/ · AI visual description$/,"");
 export const visual = s => /AI visual description|Screenshot description/i.test(s.locator);
@@ -41,7 +96,7 @@ function evidence(text, message, records) {
   const question=clean([message.question,message.questionEnglish].filter(Boolean).join(" "));
   const a=new Set(terms(answer)), q=new Set(terms(question));
   const phrases=pairs(terms(answer));
-  const quotes=records.map(r=>readable(r.supportQuote)).filter(s=>s.length>=8 && text.includes(s));
+  const quotes=records.map(r=>displayText(r.supportQuote,r)).filter(s=>s.length>=8 && text.includes(s));
   const score = value => {
     const words=terms(value), unique=new Set(words);
     const shared=[...unique].filter(w=>a.has(w));
@@ -191,16 +246,16 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
   const q=new Set(terms(question)), a=new Set(terms(answer)), phrases=pairs(terms(question+" "+answer));
   const options=[];
   for(const [index,source] of sources.entries()){
-    let content=readable(source.text).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
+    let content=displayText(source.text,source).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
     if(!content || brokenMath(content))continue;
     if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && prosePage(content)){
-      const hits=evidence(content,message,[source]);
+      let hits=equations(content,message); if(!hits.length)hits=evidence(content,message,[source]);
       if(hits.length){
         for(const hit of hits)options.push({...hit,index,visual:false,prefix:hit.start>0,suffix:hit.end<content.length});
         continue;
       }
     }
-    let direct=readable(source.supportQuote);
+    let direct=displayText(source.supportQuote,source);
     // Word-based proof validation may omit trailing closing punctuation.
     const pos=content.indexOf(direct);
     if(pos>=0 && direct.includes("(") && direct.split("(").length>direct.split(")").length &&
@@ -352,11 +407,14 @@ export function sourcePage(records,message,esc){
   const more=(title,body)=>body?'<details class="clip-extra"><summary>'+title+'</summary>'+body+'</details>':"";
   const context=brokenMath(page)?"":original();
   if(!focus.length){
-    const panels=clips.map(diagram).join("");
+    const show=table||figures.size||calculation||/\b(?:chart|diagram|graph|image|illustration|slide|plot|matrix)s?\b/i.test(question);
+    let panels=clips.map(diagram).join("");
+    if(clips[0].label==="Formatted excerpt" && page && !brokenMath(page)){
+      panels=show ? panels+wordPreview(records,esc) : wordPreview(records,esc)+more("View saved image",panels);
+    }
     const label=clips[0].label==="Formatted excerpt"?"View formatted excerpt":
       /^Slide /.test(clips[0].label)?"View slide":"View PDF image";
     if(!context)return panels;
-    const show=table||figures.size||calculation||/\b(?:chart|diagram|graph|image|illustration|slide|plot|matrix)s?\b/i.test(question);
     return show?panels+more("Read source text",context):more(label,panels)+context;
   }
   const highlights=focus.map(c=>{
@@ -389,13 +447,14 @@ function textPage(records,message,esc) {
   for(const s of images)sheets.push({text:s.text,visual:true});
   return sheets.map(sheet=>{
     const candidates=sheet.visual?images:native;
-    const text=readable(sheet.text);
+    const text=displayText(sheet.text,candidates[0]||records[0]);
     if(!sheet.visual && records.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
-      const hits=evidence(text,message,candidates);
+      let hits=equations(text,message); if(!hits.length)hits=evidence(text,message,candidates);
       return '<section class="reader-context" dir="auto">'+(hits.length ? pageBody(text,hits,esc) : documentBody(text,[],esc))+'</section>';
     }
-    const matches=excerpts(candidates,message,Math.max(6,candidates.length),true)
+    let matches=excerpts(candidates,message,Math.max(6,candidates.length),true)
       .filter(m=>text.includes(m.text));
+    if(sheet.visual || records[0].clips?.some(c=>c.label==="Formatted excerpt"))matches=preciseMatches(text,message,matches,sheet.visual);
     // For explanatory answers prefer a definition to an entire slide of
     // adjacent consequences. Keep enumerations for explicit list answers.
     if(!sheet.visual && /[►•▪●]/.test(text) && !/(?:^|\n)\s*(?:[-*]|\d+[.)])\s/m.test(message.answer||"")){

@@ -336,3 +336,7 @@ html:has(.student-shortcuts):has(.history-closed) { scroll-padding-top:56px; }
 .clip-extra summary {cursor:pointer;padding:14px 0;font-weight:600}
 .clip-extra {border-top:1px solid #91a19a50;margin-top:12px}
 @media(max-width:540px){.reader-body:has(.pdf-clip){padding:16px}.pdf-clip figcaption{font-size:13px}}
+.word-preview {padding:clamp(16px,4vw,28px);margin:12px 0 20px;border:1px solid #9faeaa70;border-radius:12px;background:#fff;color:#203730;font:400 17px/1.6 "DM Sans",sans-serif;overflow-wrap:anywhere;text-align:start}
+.word-preview p {margin:0 0 .75em;white-space:pre-wrap}
+.word-preview p:last-child {margin:0}
+.word-preview p:has(+ p) {break-after:avoid}

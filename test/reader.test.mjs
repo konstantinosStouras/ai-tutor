@@ -102,3 +102,28 @@ test("automatic previews use clear labels and open for visual questions",()=>{
     assert.ok(html("Explain this chart").startsWith('<figure class="pdf-clip">'));
   }
 });
+
+test("extracted text and quotes use the same PDF repairs",()=>{
+  const text="If nothing comes to mind j ust leave the space blank. What d id you learn this week end ’s class?";
+  const html=sourcePage([{locator:"Page 1",text,supportQuote:"j ust leave the space blank"}],{answer:"Just leave the space blank."},s=>s);
+  assert.match(html,/just leave the space blank/);
+  assert.match(html,/did you learn this weekend’s/);
+});
+test("formula highlights retain the denominator and exclude background",()=>{
+  const text="Critical ratio CR := C u C u + C o. Unit costs C u = r − c and C o = c − s. Extra inventory.";
+  const html=sourcePage([{locator:"Page 1",text}],{question:"Calculate critical ratio."},s=>s);
+  assert.match(html,/CR = Cᵤ \/ \(Cᵤ \+ Cₒ\)<\/mark>/);
+  assert.equal(html.match(/<mark/g).length,3);
+});
+test("visual labels and time are highlighted without markdown or unrelated controls",()=>{
+  const text="**Clock:** **07:16**. Fields: “Product name” and “One Long description (*)”. Save note.";
+  const html=sourcePage([{locator:"Slide 9 · AI visual description",text}],{answer:"07:16 with “Product name” and “One Long description (*)”."},s=>s);
+  assert.doesNotMatch(html,/\*\*/);
+  assert.match(html,/<mark>Product name<\/mark>/);
+  assert.equal(html.match(/<mark/g).length,3);
+});
+test("Word reflows with safe text and a retained image",()=>{
+  const html=sourcePage([{locator:"Document",text:"Title: Link: Username: <img>",clips:[{label:"Formatted excerpt",alt:"Document",data:"YQ=="}]}],{},s=>s.replaceAll("<","&lt;"));
+  assert.match(html,/word-preview/);assert.match(html,/Title:<\/p><p>Link:/);
+  assert.match(html,/View saved image/);assert.doesNotMatch(html,/<img>/);
+});
