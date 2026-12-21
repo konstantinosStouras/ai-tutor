@@ -312,3 +312,15 @@ html:has(.student-shortcuts):has(.history-closed) { scroll-padding-top:56px; }
 .chat-shell .history.selecting-topics [data-toggle-topic] > span:first-child { padding:5px; cursor:pointer; }
 .chat-shell .history.selecting-topics .chat-row { opacity:.62; }
 .chat-shell .history.selecting-topics .chat-row [data-conversation] { cursor:default; }
+
+.clip-key {font: 500 1rem/1.6 "DM Sans",sans-serif; overflow-wrap:anywhere}
+.clip-key p {margin:0 0 .85rem}
+.pdf-clip {margin:1rem 0 1.4rem; border:1px solid #9faeaa70; border-radius:14px; overflow:hidden; background:#fff;color:#203730}
+.pdf-clip figcaption {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;background:#f3f6f5;font:600 14px/1.4 "DM Sans",sans-serif}
+.pdf-clip button.clip-zoom {flex:none;min-height:42px;padding:6px 12px;color:#164a3e;background:white;border:1px solid #aebfb9;border-radius:10px;font-size:14px}
+.clip-frame {overflow:auto;max-height:55svh;overscroll-behavior-x:contain}
+.clip-frame img {display:block;width:100%;height:auto;margin:auto}
+.clip-frame.zoomed img {width:220%;max-width:none}
+.clip-extra summary {cursor:pointer;padding:14px 0;font-weight:600}
+.clip-extra {border-top:1px solid #91a19a50;margin-top:12px}
+@media(max-width:540px){.reader-body:has(.pdf-clip){padding:16px}.pdf-clip figcaption{font-size:13px}}

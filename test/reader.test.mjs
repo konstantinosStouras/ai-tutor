@@ -70,3 +70,26 @@ test("do not highlight background and figure captions alongside a cited rate",()
   const page="Waiting time depends on utilization and service variability. "+claim+" Impact of service variability on waiting time .";
   assert.deepEqual(render(page,"With service variability waiting time rises at an increasing rate as utilization approaches 100%.","approaches 100 %").marks,[claim]);
 });
+
+test("table dates stay paired with the requested rows and scores are not weights",()=>{
+ const page="Blog post (25%) Individual Sunday, 12 April at 23:59 Peer review (15%) Individual Sunday, 26 April at 23:59 Simulation (10%) Individual During lecture";
+ const html=sourcePage([{locator:"Page 4",text:page,pageText:page,clips:[{label:"Assessment table",alt:"Components",data:"YQ=="}]}],
+   {question:"When are both due in the table?",answer:"Blog post (25%) score 80%. Peer review (15%) score 60%."},x=>x);
+ const key=html.split("</section>")[0];
+ assert.match(key,/25%\) Individual Sunday, 12 April at 23:59<\/mark>/);
+ assert.match(key,/15%\) Individual Sunday, 26 April at 23:59<\/mark>/);
+ assert.doesNotMatch(key,/Simulation/);
+});
+test("each named figure has a zoomable clip and an accessible label",()=>{
+ const clips=[3,4,5].map(n=>({label:"Figure "+n,alt:"Axes "+n,data:"YQ=="}));
+ const html=sourcePage([{locator:"Page 5",text:"Chart.",clips}],{question:"Compare Figures 3 and 4."},x=>x);
+ const key=html.split("<details")[0];
+ assert.equal(key.match(/<img /g).length,2);
+ assert.match(key,/Axes 4/);
+ assert.doesNotMatch(key,/Axes 5/);
+});
+test("a broken symbol font yields the original formula and readable notation",()=>{
+ const text="Symbols \uf0f1 \uf0f2";
+ const html=sourcePage([{locator:"Page 13",text,clips:[{label:"Waiting",alt:"W = τ × ρ",data:"YQ=="}]}],{question:"Calculate waiting time."},x=>x);
+ assert.match(html,/W = τ × ρ/);assert.doesNotMatch(html,/\uf0f1/);
+});

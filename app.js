@@ -1,7 +1,7 @@
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
-import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221precise2";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221graphics1";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
@@ -1200,7 +1200,7 @@ async function showSource(module, conversation, request, source, review = false,
   const route=renderSequence, view=chatGeneration, turn=++sourceSequence;
   const message=reviewMessage || state.messages.find(r=>r.id===request) || {};
   const records = await Promise.all(JSON.parse(source).map((id,i)=>
-    api("source", {module,conversation,request,source:id,review,includeContext:i===0})
+    api("source", {module,conversation,request,source:id,review,includeContext:i===0,includeVisual:i===0})
   ));
   if (route!==renderSequence || view!==chatGeneration || turn!==sourceSequence) return;
   const s=records[0], dialog=$("#source"), content=$("#source-content");
@@ -1212,13 +1212,14 @@ async function showSource(module, conversation, request, source, review = false,
   dialog.setAttribute("aria-labelledby","reading-title");
   dialog.showModal();
   dialog.scrollTop=0;
-  const mark=content.querySelector("mark[data-best]") || content.querySelector("mark");
+  const marks=[...content.querySelectorAll("mark")].filter(m=>!m.closest("details:not([open])"));
+  const mark=marks.find(m=>m.hasAttribute("data-best")) || marks[0];
   if(mark){
     const header=content.querySelector(".reader-head");
     const inset=getComputedStyle(header).position==="sticky" ? header.offsetHeight : 0;
     const available=dialog.clientHeight-inset;
     const target=mark.getBoundingClientRect();
-    const marks=content.querySelectorAll("mark");
+
     const first=marks[0].getBoundingClientRect().top;
     const last=marks[marks.length-1].getBoundingClientRect().bottom;
     // Keep a compact group together below the sticky title. When it cannot
@@ -1229,6 +1230,15 @@ async function showSource(module, conversation, request, source, review = false,
     dialog.scrollTop=Math.max(0,top-dialog.getBoundingClientRect().top-inset);
   }
 }
+$("#source").addEventListener("click",event=>{
+  const button=event.target.closest(".clip-zoom");
+  if(!button)return;
+  const frame=button.closest("figure").querySelector(".clip-frame");
+  const zoomed=frame.classList.toggle("zoomed");
+  button.setAttribute("aria-pressed",String(zoomed));
+  button.textContent=zoomed?"Fit width":"Zoom in";
+  if(!zoomed)frame.scrollLeft=frame.scrollTop=0;
+});
 $("#source").addEventListener("close",()=>{
   $("#source").classList.remove("reading");
   $("#source").removeAttribute("aria-labelledby");

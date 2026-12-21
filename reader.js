@@ -85,13 +85,29 @@ function evidence(text, message, records) {
       const key=label+" "+value;
       if(seen.has(key))break;
       seen.add(key);
-      const start=from+prior[i].index, end=token.index+token[0].length;
+      const start=from+prior[i].index;
+      let end=token.index+token[0].length;
+      if(/\b(?:due|when|dates?|deadline|individual\w*|team|format)\b/i.test(question)){
+        const cells=/^\s+(?:Individual|Team|Group|Solo)\b(?:\s+(?:During (?:the )?lectures?|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+\d{1,2}\s+\p{L}+(?:\s+(?:at\s+)?\d{1,2}:\d\d)?))?/iu.exec(text.slice(end));
+        if(cells)end+=cells[0].length;
+      }
       rows.push({...span(start,end,score(text.slice(start,end))+10),row:true});
       break;
     }
   }
   // Prefer one occurrence of each row over later subsection headings.
-  if(rows.length>=2 || (rows.length && values.size===1))return rows;
+  if(rows.length>=2 || (rows.length && (values.size===1 || /\b(?:assessment|table|weight|deadline)\b/i.test(question))))return rows;
+  const figures=figureNumbers(question+" "+answer);
+  if(figures.size){
+    const hits=[];
+    for(const sentence of text.matchAll(/[^.!?]+(?:[.!?]+|$)/g)){
+      const line=sentence[0].trim();
+      if(line.length<34 || ![...figureNumbers(line)].some(n=>figures.has(n)))continue;
+      const start=sentence.index+sentence[0].indexOf(line);
+      hits.push(span(start,start+line.length,score(line)+10));
+    }
+    if(hits.length)return hits.slice(0,6);
+  }
 
   const entries=[];
   const tags=[...text.matchAll(/\[[\p{L}\p{N}._-]{1,24}\]\s+(?=\p{Lu})/gu)];
@@ -147,6 +163,10 @@ function evidence(text, message, records) {
     if(!hit.limit && hit.score<candidates[0].score*.5 && !quotes.some(q=>hit.text.includes(q)))continue;
     if(!picked.some(m=>hit.start<m.end && m.start<hit.end))picked.push(hit);
   }
+  if(/\b(?:calculate|formula|equation|approximation)\b/i.test(question)){
+    const focused=picked.filter(c=>quotes.some(q=>c.text.includes(q)) || /[=×]|1\s*\/\s*[a-z]/i.test(c.text));
+    if(focused.length)return focused.slice(0,3);
+  }
   return picked;
 }
 
@@ -172,7 +192,7 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
   const options=[];
   for(const [index,source] of sources.entries()){
     let content=readable(source.text).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
-    if(!content)continue;
+    if(!content || brokenMath(content))continue;
     if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && prosePage(content)){
       const hits=evidence(content,message,[source]);
       if(hits.length){
@@ -298,9 +318,64 @@ function documentBody(value, matches, esc) {
   return html+paras.join("");
 }
 
-export function sourcePage(records,message,esc) {
+function figureNumbers(value){
+  const wanted=new Set();
+  for(const match of value.matchAll(/\bfig(?:ure)?s?\.?\s*(\d+(?:\s*(?:,|and|&|–|-)\s*\d+)*)/gi)){
+    for(const n of match[1].match(/\d+/g))wanted.add(n);
+  }
+  return wanted;
+}
+const brokenMath=text=>/[\uE000-\uF8FF].*[\uE000-\uF8FF]/u.test(text);
+export function sourcePage(records,message,esc){
+  const clips=(records[0].clips||[]).filter(c=>c.data && /^[A-Za-z0-9+/]+=*$/.test(c.data));
+  const page=clean(records[0].pageText||records.map(s=>s.text).join(" "));
+  const question=clean([message.question,message.questionEnglish].join(" "));
+  const request=question+" "+clean(message.answerEnglish||message.answer);
+  const figures=figureNumbers(request);
+  const table=/\b(?:table|assessment|weight|due|deadline)\b/i.test(question);
+  const calculation=/\b(?:formulae?|formulas|equations?|calculate|approximation|compute|CV|utili[sz]ation)\b/i.test(question);
+  const original=()=>textPage(records,message,esc);
+  if(!clips.length)return original();
+  const focus=clips.filter(c=>{
+    const num=/^Figure (\d+)/i.exec(c.label)?.[1];
+    if(num)return figures.has(num);
+    if(/table/i.test(c.label))return table;
+    if(/^Page \d+$/i.test(c.label))return false;
+    return calculation && /[=×/]|rate of|coefficient/i.test(c.alt);
+  });
+  const diagram=c=>{
+    const label=esc(c.label),alt=esc(c.alt);
+    return '<figure class="pdf-clip"><figcaption>'+label+
+      ' <button type="button" class="clip-zoom" aria-pressed="false" aria-label="Zoom '+label+'">Zoom in</button></figcaption>'+
+      '<div class="clip-frame" tabindex="0" role="region" aria-label="'+label+'"><img alt="'+alt+'" src="data:image/jpeg;base64,'+c.data+'"></div></figure>';
+  };
+  const more=(title,body)=>body?'<details class="clip-extra"><summary>'+title+'</summary>'+body+'</details>':"";
+  const context=brokenMath(page)?"":original();
+  if(!focus.length)return (brokenMath(page)?clips.map(diagram).join(""):context+more("View PDF image",clips.map(diagram).join("")));
+  const highlights=focus.map(c=>{
+    if(/table/i.test(c.label)){
+      const rows=evidence(page,message,records).filter(r=>r.row);
+      if(!rows.length)return "";
+      return rows.map(r=>'<p><mark>'+esc(r.text)+'</mark></p>').join("");
+    }
+    const parts=c.alt.split(/(?<=[.])\s+(?=[A-Z])/);
+    let sentences=parts;
+    if(!/^Figure /i.test(c.label) && parts.length>1){
+      const targets=new Set(terms(request.replace(/sation/g,"zation")));
+      const scores=parts.map(t=>[...new Set(terms(t))].filter(w=>targets.has(w)).length);
+      sentences=parts.filter((t,i)=>scores[i]>=Math.max(1,Math.max(...scores)*.5));
+      if(!sentences.length)sentences=parts;
+    }
+    return '<p><mark>'+esc(c.label)+' · '+esc(sentences.join(" "))+'</mark></p>';
+  }).join("");
+  const other=clips.filter(c=>!focus.includes(c)).map(diagram).join("");
+  return '<section class="clip-key" aria-label="Supporting evidence">'+highlights+'</section>'+
+    focus.map(diagram).join("")+more("More on this page",other)+more("Read page text",context);
+}
+
+function textPage(records,message,esc) {
   const page=records[0].pageText;
-  const native=records.filter(s=>!visual(s)), images=records.filter(visual);
+  const native=records.filter(s=>!visual(s)&&(!page||!s.clipText)), images=records.filter(visual);
   const sheets=[];
   if(page)sheets.push({text:page});
   for(const s of native)if(!page || !clean(page).includes(clean(s.text)))sheets.push({text:s.text});
@@ -308,7 +383,7 @@ export function sourcePage(records,message,esc) {
   return sheets.map(sheet=>{
     const candidates=sheet.visual?images:native;
     const text=readable(sheet.text);
-    if(!sheet.visual && native.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
+    if(!sheet.visual && records.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
       const hits=evidence(text,message,candidates);
       return '<section class="reader-context" dir="auto">'+(hits.length ? pageBody(text,hits,esc) : documentBody(text,[],esc))+'</section>';
     }
