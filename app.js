@@ -545,7 +545,11 @@ function showModuleUsage(m, anchor, signal) {
     </form>
     <details class="class-list">
       <summary style="cursor:pointer">Class list for participation reports</summary>
-      <p>Active enrolments are included automatically. Paste names and Google emails from two Excel columns to include students who have never joined. Saving replaces the reporting list for all dates. It does not grant tutor access.</p>
+      <p>Active enrolments are included automatically. Add students who have never joined by uploading Excel or pasting below.</p>
+      <label>Upload class list from Excel
+        <input type="file" accept=".xlsx" disabled style="width:100%;min-width:0">
+      </label>
+      <p>Use the first non-empty worksheet with Name and UCD email columns. Review the list before saving. Saving replaces the reporting list for all dates and does not grant access.</p>
       <label>Name and email, one student per line<textarea rows="5" disabled style="width:100%" placeholder="Student name    student@ucdconnect.ie"></textarea></label>
       <button type="button" disabled>Save class list</button>
       <small aria-live="polite"></small>
@@ -555,6 +559,27 @@ function showModuleUsage(m, anchor, signal) {
   const list = box.querySelector(".class-list");
   const input = list.querySelector("textarea"), save = list.querySelector("button");
   const message = list.querySelector("small");
+  const upload = list.querySelector('input[type="file"]');
+  function busy(value) {
+    upload.disabled = input.disabled = save.disabled = value;
+  }
+  upload.onchange = async () => {
+    const file = upload.files[0];
+    if (!file) return;
+    upload.value = "";
+    busy(true);
+    message.textContent = "Reading workbook…";
+    try {
+      const {readRoster} = await import("./class-list.js?v=1");
+      const {people,sheet} = await readRoster(file,m.classSize || 500);
+      if (signal.aborted) return;
+      input.value = people.map(p=>p.name+"\t"+p.email).join("\n");
+      input.scrollTop = 0;
+      message.textContent = people.length+(people.length===1 ? " student" : " students")+" from "+sheet+". Review and select Save class list to apply.";
+    } catch (e) {
+      message.textContent = e.message+" The list is unchanged.";
+    } finally { busy(false); }
+  };
   let loading = false;
   list.ontoggle = async () => {
     if (!list.open || !input.disabled || loading) return;
@@ -563,7 +588,7 @@ function showModuleUsage(m, anchor, signal) {
     try {
       const {people} = await api("reportRoster",{module:m.id});
       input.value = people.map(p=>p.name+"\t"+p.email).join("\n");
-      input.disabled = save.disabled = false;
+      busy(false);
       message.textContent = people.length+(people.length===1 ? " name" : " names")+" saved";
     } catch { message.textContent = "Close and reopen the class list to retry."; }
     finally { loading = false; }
@@ -580,12 +605,12 @@ function showModuleUsage(m, anchor, signal) {
       people.push({name:row[1].trim(),email:row[2]});
     }
     if (!people.length && !confirm("Clear the saved reporting list? Enrolments will stay unchanged.")) return;
-    save.disabled = input.disabled = true;
+    busy(true);
     try {
       await api("reportRoster",{module:m.id,people});
       message.textContent = people.length+(people.length===1 ? " name" : " names")+" saved. Select Review to see the updated report.";
     } catch (e) { message.textContent = e.message || "Could not save this list."; }
-    finally { save.disabled = input.disabled = false; }
+    finally { busy(false); }
   };
   const picker = reviewDate.elements.day;
   const until = reviewDate.elements.endDay;
