@@ -1,3 +1,4 @@
+import { dailyChart } from "./daily-chart.js?v=1";
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
@@ -811,6 +812,7 @@ async function admin(m, tab = "overview", reviewGroup, period = "") {
     const a = await api("analytics", { module: m.id, group, from, to });
     if (filtered && (a.from !== from || a.to !== to)) throw Error("Date filter unavailable. Please refresh.");
     if (!students && a.group !== group) throw Error("Instructor analytics are unavailable. Please refresh.");
+    const chart = dailyChart(a.days, from, to, utcDay(), label);
     content = `<nav class="tabs" aria-label="Analytics groups">${reviewGroups.map(([key,name]) =>
       `<a href="#/admin/${m.id}/analytics/${key}${suffix}" ${key === group ? 'class="active" aria-current="page"' : ""}>${name}</a>`
     ).join("")}</nav>
@@ -840,6 +842,7 @@ async function admin(m, tab = "overview", reviewGroup, period = "") {
       )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p>
     ${filtered ? "" : students ? `<h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p>`
       : `<h3>Questions today (UTC)</h3><p>${group === "draft" ? a.todayPreviews : a.todayInstructorQuestions}</p>`}
+    ${chart.html}
     <h3>Questions over time</h3><table><thead><tr><th>Date (UTC)</th><th>Questions</th></tr></thead><tbody>${
       Object.entries(a.days)
         .sort(([a],[b]) => b.localeCompare(a))
@@ -847,6 +850,7 @@ async function admin(m, tab = "overview", reviewGroup, period = "") {
         .join("") || "<tr><td>No activity yet.</td></tr>"
     }</tbody></table><h3>Feedback & reported issues</h3>${a.feedback.map((f) => `<article class="card"><strong>${esc(f.rating)}</strong><p>${esc(f.question)}</p><p>${esc(f.issue)}</p></article>`).join("") || "<p>No feedback yet.</p>"}`;
     panel = { bind() {
+      chart.bind();
       const form = $("#analytics-range"), download = $("#analytics-csv");
       const start = form.elements.from, end = form.elements.to;
       form.oninput = () => {

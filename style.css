@@ -759,6 +759,54 @@ td > button {
   font-style: italic;
   color: #555a50;
 }
+.daily-chart {
+  margin: 24px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.daily-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.daily-chart figcaption strong { color: var(--green); font-size: 17px; }
+.daily-plot { position: relative; height: 164px; margin: 36px 0 42px 38px; }
+.daily-plot[role=slider] { cursor: crosshair; touch-action: pan-y; }
+.daily-plot[role=slider]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 var(--day);
+  border-left: 2px solid var(--gold);
+  pointer-events: none;
+}
+.daily-rule { position: absolute; width: 100%; border-top: 1px solid var(--line); }
+.daily-rule span { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); }
+.daily-bar {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  min-width: 1px;
+  min-height: 1px;
+  max-width: 64px;
+  border-radius: 4px 4px 0 0;
+  background: var(--green);
+  text-align: center;
+}
+.daily-bar strong { position: relative; top: -22px; color: var(--green); }
+.daily-axis span { position: absolute; top: calc(100% + 8px); white-space: nowrap; }
+.daily-empty { position: absolute; top: 50%; width: 100%; text-align: center; }
+.daily-detail { text-align: center; color: var(--green); font-weight: 700; }
+@container (max-width: 490px) {
+  .daily-axis span:not(:first-child):not(:last-child) { display: none; }
+}
 .metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
