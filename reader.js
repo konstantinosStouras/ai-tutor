@@ -60,7 +60,7 @@ function preciseMatches(text,message,matches,visualSheet){
 function equations(text,message){
   if(!/\b(?:calculate|compute|formula|equation|critical ratio|optimal order)\b/i.test(message.question||""))return [];
   return [...text.matchAll(/Cᵤ\s*=\s*r\s*[−–-]\s*c\b|Cₒ\s*=\s*c\s*[−–-]\s*s\b|CR\s*=\s*Cᵤ\s*\/\s*\(Cᵤ\s*\+\s*Cₒ\)|\bQ\s*=\s*μ\s*\+\s*z\s*[·×*]?\s*σ/gu)]
-    .map(m=>({text:m[0],start:m.index,end:m.index+m[0].length,score:100}));
+    .map(m=>({text:m[0],start:m.index,end:m.index+m[0].length,equation:true,score:100}));
 }
 
 // Reflow authorised Word text instead of shrinking the fixed-width raster.
@@ -234,10 +234,39 @@ function pageBody(text, hits, esc) {
     if(hit.start<cursor)continue;
     html+=plain(text.slice(cursor,hit.start));
     if(hit.row && hit.start && !html.endsWith("<p>"))html+="</p><p>";
-    html+=(hit===strongest?'<mark data-best>':'<mark>')+esc(hit.text)+'</mark>';
+    const attrs=(hit===strongest?" data-best":"")+(hit.equation?' class="source-equation"':"");
+    html+='<mark'+attrs+'>'+esc(hit.text)+'</mark>';
     cursor=hit.end;
   }
   return "<p>"+html+plain(text.slice(cursor))+"</p>";
+}
+
+// A slide can flatten the speaker bio and the intended audience into a
+// single line. Keep original punctuation and case within matched spans.
+function slideSpans(hit, answer, question) {
+  const words=wordsOf(hit.text), spans=[];
+  for(let i=0;i+2<words.length;){
+    const from=words[i].index;
+    let end=i;
+    while(end<words.length){
+      const last=words[end];
+      const phrase=hit.text.slice(from,last.index+last[0].length);
+      if(!answer.includes(normalized(phrase)))break;
+      end++;
+    }
+    if(end-i<3){i++;continue;}
+    const last=words[end-1], to=last.index+last[0].length;
+    const text=hit.text.slice(from,to);
+    if(terms(text).length>=2)spans.push({...hit,text,prefix:hit.prefix||from>0,suffix:hit.suffix||to<hit.text.length});
+    i=end;
+  }
+  if(spans.length)return spans;
+  // A paraphrased audience may share too few consecutive words.
+  if(/\b(?:audience|intended for|aimed at)\b/i.test(question)){
+    const audience=hit.text.match(/\b(?:workshop|session|course|seminar)\s+(?:designed\s+)?for\s+([^.!?]+)/i);
+    if(audience)return [{...hit,text:audience[1],prefix:true}];
+  }
+  return [hit];
 }
 
 export function excerpts(sources, message={}, limit=2, multiple=false) {
@@ -298,7 +327,13 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
     }
   }
   const picked=[];
-  for(const c of options.sort((x,y)=>y.score-x.score)){
+  const response=normalized(answer);
+  const ranked=options.sort((x,y)=>y.score-x.score).flatMap(hit=>{
+    const source=sources[hit.index];
+    return !hit.visual && /^Slide \d+/.test(source.locator) && !/[►•▪●]/.test(hit.text)
+      ? slideSpans(hit,response,question) : [hit];
+  });
+  for(const c of ranked){
     if(picked.some(p=>(!multiple && p.index===c.index) || p.text.includes(c.text)||c.text.includes(p.text)))continue;
     if(picked.length && c.score<=0)continue;
     if(multiple && picked.some(p=>p.index===c.index) && c.score<3.6 && !c.text.endsWith(":"))continue;

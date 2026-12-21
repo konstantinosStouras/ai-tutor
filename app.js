@@ -2,7 +2,7 @@ import { dailyChart } from "./daily-chart.js?v=1";
 import { appearance, exportChat } from "./appearance.js?v=1";
 import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
-import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221reader3";
+import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221focus4";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
 import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
 const $ = (s) => document.querySelector(s);
@@ -208,7 +208,7 @@ function citationLabel(s) {
 }
 function quoted(x) {
   const value=x.visual ? x.text.replace(/\*\*([^*]+)\*\*/g,"$1") : x.text;
-  return (x.prefix ? "… " : "") + "<mark>" + esc(value) + "</mark>" + (x.suffix ? " …" : "");
+  return (x.prefix ? "… " : "") + (x.equation ? '<mark class="source-equation">' : "<mark>") + esc(value) + "</mark>" + (x.suffix ? " …" : "");
 }
 const quoteCount = n => n + (n===1 ? " passage" : " passages");
 function sourceChips(r, reviewConversation) {

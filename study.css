@@ -346,3 +346,14 @@ html:has(.student-shortcuts):has(.history-closed) { scroll-padding-top:56px; }
 .word-preview p {margin:0 0 .75em;white-space:pre-wrap}
 .word-preview p:last-child {margin:0}
 .word-preview p:has(+ p) {break-after:avoid}
+/* Move the entire expression to a fresh line. At extreme text zoom allow
+   local scrolling instead of clipping the formula or widening the modal. */
+mark.source-equation {
+  display:inline-block;
+  max-width:100%;
+  white-space:nowrap;
+  overflow-wrap:normal;
+  overflow-x:auto;
+  vertical-align:middle;
+  line-height:1.35;
+}

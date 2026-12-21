@@ -132,3 +132,24 @@ test("formula evidence takes priority even on a bullet page",()=>{
  const html=sourcePage([{locator:"Page 2",text}],{question:"Calculate the optimal order",answer:text},s=>s);
  assert.deepEqual([...html.matchAll(/<mark[^>]*>(.*?)<\/mark>/g)].map(m=>m[1]),["Q = μ + z · σ"]);
 });
+test("slide highlights separate the audience from adjacent presenter credentials",()=>{
+ const bio="Alex Brown Professor of Management Business School";
+ const target="leaders ready to transform GenAI disruption into strategic advantage";
+ const text=bio+" A hands-on workshop for "+target+".";
+ const slide={locator:"Slide 1",text,supportQuote:text};
+ for(const answer of ["It is intended for "+target+".","It targets leaders who see opportunity in GenAI disruption."]){
+   const msg={question:"Who is the intended audience?",answer};
+   const html=sourcePage([slide],msg,s=>s);
+   assert.ok(html.includes(bio));
+   assert.ok(!html.includes("<mark>"+bio));
+   assert.ok(html.includes(target+"</mark>"));
+   assert.ok(!excerpts([slide],msg,1)[0].text.includes(bio));
+ }
+});
+test("formula chips and full reader mark equations as unbroken units",()=>{
+ const text="Critical ratio CR := C u C u + C o. C o = c − s.";
+ const source={text,locator:"Page 1"}, msg={question:"Calculate critical ratio."};
+ assert.equal(excerpts([source],msg,1)[0].equation,true);
+ const html=sourcePage([source],msg,s=>s);
+ assert.equal(html.match(/class="source-equation"/g).length,2);
+});
