@@ -327,6 +327,10 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
   dialog.innerHTML = `<form method="dialog"><button aria-label="Close participation list">×</button></form>
     <h2 id="participants-heading">Student participation ${historical ? "· " : ""}${esc(dayLabel)}</h2>
     <p class="muted"></p><p role="status">Loading participation…</p>
+    <div class="zero-activity" hidden>
+      <details><summary style="cursor:pointer;font-weight:600"></summary><ul></ul></details>
+      <small></small>
+    </div>
     <button class="primary export-activity" type="button" hidden>Export to Excel</button>
     <small class="export-progress" aria-live="polite"></small>
     <table hidden><thead><tr><th scope="col">Student</th><th scope="col">Questions</th></tr></thead><tbody></tbody></table>
@@ -335,7 +339,8 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
   const status = dialog.querySelector('[role="status"]');
   const table = dialog.querySelector("table");
   const body = table.querySelector("tbody");
-  const note = dialog.querySelector("small");
+  const note = dialog.querySelector(":scope > small:last-child");
+  const zero = dialog.querySelector(".zero-activity");
   let timer;
   const review = document.createElement("section");
   review.hidden = true;
@@ -361,6 +366,7 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
       for (let i=0;i<students.length;i+=3) {
         if (!valid()) return;
         const batch = await Promise.all(students.slice(i,i+3).map(async student=>{
+          if (student.questions === 0) return {name:student.name,exchanges:[]};
           const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant,day,...period});
           if (data.day !== day || (data.endDay ?? data.day) !== end || data.exchanges.length !== student.questions) {
             throw Error("changed");
@@ -408,6 +414,7 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
     const current = ++generation;
     clearTimeout(timer);
     review.querySelector("button").onclick = () => showList(trigger);
+    zero.hidden = true;
     exportButton.hidden = true;
     progress.textContent = "";
     table.hidden = note.hidden = status.hidden = true;
@@ -460,7 +467,7 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
     const focused = document.activeElement?.dataset.participant;
     let delay = 60000;
     try {
-      const {students,total,day,endDay:returnedEnd} = await api("dailyParticipants",{module:m.id,...(historical ? {day:selectedDay,...period} : {})});
+      const {students,inactive=[],total,day,endDay:returnedEnd} = await api("dailyParticipants",{module:m.id,includeRoster:true,...(historical ? {day:selectedDay,...period} : {})});
       if (historical && (day !== selectedDay || (range && returnedEnd !== endDay))) throw Error("Date mismatch");
       if (!dialog.open || signal.aborted || current !== generation) return;
       const n = students.length;
@@ -482,8 +489,21 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
         if (focused && focused === student.participant) button.focus({preventScroll:true});
         row.insertCell().textContent = student.questions.toLocaleString("en-IE");
       }
-      exportButton.hidden = !n || !complete;
-      exportButton.onclick = () => download(students,day);
+      const coverage = n + inactive.length;
+      zero.hidden = !complete;
+      const summary = zero.querySelector("summary");
+      summary.parentElement.hidden = !coverage;
+      summary.textContent = "No recorded questions ("+inactive.length+")";
+      zero.querySelector("ul").replaceChildren(...inactive.map(person=>{
+        const item = document.createElement("li");
+        item.textContent = person.name;
+        return item;
+      }));
+      zero.querySelector("small").textContent = size > coverage
+        ? `${coverage} of ${size} students identified. Add missing names under Class list on the dashboard.`
+        : "Based on the current class list, enrolments and retained activity.";
+      exportButton.hidden = !coverage || !complete;
+      exportButton.onclick = () => download([...students,...inactive],day);
       table.hidden = !n;
       note.textContent = historical
         ? "Only retained student exchanges are shown. Select a name to see questions and answers."
@@ -494,6 +514,7 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
       if (!dialog.open || signal.aborted || current !== generation) return;
       table.hidden = true;
       body.replaceChildren();
+      zero.hidden = true;
       exportButton.hidden = true;
       status.textContent = "Could not load student participation. Close and reopen to retry.";
       note.textContent = "";
@@ -521,9 +542,51 @@ function showModuleUsage(m, anchor, signal) {
       <label>To (optional)<input type="date" name="endDay" max="${utcDay()}"></label>
       <button type="submit">Review</button>
       <small style="flex-basis:100%">Both dates are included. Leave To blank to review one day.</small>
-    </form>`;
+    </form>
+    <details class="class-list">
+      <summary style="cursor:pointer">Class list for participation reports</summary>
+      <p>Active enrolments are included automatically. Paste names and Google emails from two Excel columns to include students who have never joined. Saving replaces the reporting list for all dates. It does not grant tutor access.</p>
+      <label>Name and email, one student per line<textarea rows="5" disabled style="width:100%" placeholder="Student name    student@ucdconnect.ie"></textarea></label>
+      <button type="button" disabled>Save class list</button>
+      <small aria-live="polite"></small>
+    </details>`;
   anchor.after(box);
   const reviewDate = box.querySelector(".review-date");
+  const list = box.querySelector(".class-list");
+  const input = list.querySelector("textarea"), save = list.querySelector("button");
+  const message = list.querySelector("small");
+  let loading = false;
+  list.ontoggle = async () => {
+    if (!list.open || !input.disabled || loading) return;
+    loading = true;
+    message.textContent = "Loading…";
+    try {
+      const {people} = await api("reportRoster",{module:m.id});
+      input.value = people.map(p=>p.name+"\t"+p.email).join("\n");
+      input.disabled = save.disabled = false;
+      message.textContent = people.length+(people.length===1 ? " name" : " names")+" saved";
+    } catch { message.textContent = "Close and reopen the class list to retry."; }
+    finally { loading = false; }
+  };
+  save.onclick = async () => {
+    const people = [];
+    for (const line of input.value.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const row = line.trim().match(/^(.+?)[\s,;]+([^\s,;]+@[^\s,;]+)$/);
+      if (!row) {
+        message.textContent = "Enter a name followed by a Google email on each line. Omit the header.";
+        return;
+      }
+      people.push({name:row[1].trim(),email:row[2]});
+    }
+    if (!people.length && !confirm("Clear the saved reporting list? Enrolments will stay unchanged.")) return;
+    save.disabled = input.disabled = true;
+    try {
+      await api("reportRoster",{module:m.id,people});
+      message.textContent = people.length+(people.length===1 ? " name" : " names")+" saved. Select Review to see the updated report.";
+    } catch (e) { message.textContent = e.message || "Could not save this list."; }
+    finally { save.disabled = input.disabled = false; }
+  };
   const picker = reviewDate.elements.day;
   const until = reviewDate.elements.endDay;
   function updateDates() {
