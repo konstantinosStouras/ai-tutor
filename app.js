@@ -328,7 +328,8 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
     <h2 id="participants-heading">Student participation ${historical ? "· " : ""}${esc(dayLabel)}</h2>
     <p class="muted"></p><p role="status">Loading participation…</p>
     <div class="zero-activity" hidden>
-      <details><summary style="cursor:pointer;font-weight:600"></summary><ul></ul></details>
+      <p>Access covers all recorded visits to this tutor. Question counts cover the selected dates.</p>
+      <div class="access-groups"></div>
       <small></small>
     </div>
     <button class="primary export-activity" type="button" hidden>Export to Excel</button>
@@ -362,11 +363,11 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
     const end = range ? endDay : day;
     const rows = [];
     try {
-      const {activityWorkbook} = await import("./activity-excel.js?v=1");
+      const {activityWorkbook} = await import("./activity-excel.js?v=2");
       for (let i=0;i<students.length;i+=3) {
         if (!valid()) return;
         const batch = await Promise.all(students.slice(i,i+3).map(async student=>{
-          if (student.questions === 0) return {name:student.name,exchanges:[]};
+          if (student.questions === 0) return {name:student.name,activity:student.activity,exchanges:[]};
           const data = await api("dailyStudentExchanges",{module:m.id,participant:student.participant,day,...period});
           if (data.day !== day || (data.endDay ?? data.day) !== end || data.exchanges.length !== student.questions) {
             throw Error("changed");
@@ -491,14 +492,33 @@ function showDailyParticipants(m, signal, selectedDay = null, endDay = selectedD
       }
       const coverage = n + inactive.length;
       zero.hidden = !complete;
-      const summary = zero.querySelector("summary");
-      summary.parentElement.hidden = !coverage;
-      summary.textContent = "No recorded questions ("+inactive.length+")";
-      zero.querySelector("ul").replaceChildren(...inactive.map(person=>{
-        const item = document.createElement("li");
-        item.textContent = person.name;
-        return item;
-      }));
+      const groups = zero.querySelector(".access-groups");
+      const labels = [
+        ["noAccess","No recorded tutor access"],
+        ["visited","Signed in to tutor, no recorded questions"],
+        ["outside","Asked questions only outside selected dates"],
+        ["unknown","Access status unavailable"]
+      ];
+      const expanded = new Set([...groups.querySelectorAll("details[open]")].map(el=>el.dataset.group));
+      groups.replaceChildren();
+      for (const [key,label] of labels) {
+        const members = inactive.filter(s=>(s.activity || "unknown") === key);
+        if (!coverage || (!members.length && (key==="unknown" || key==="outside"))) continue;
+        const section = document.createElement("details");
+        section.dataset.group = key;
+        section.open = expanded.has(key);
+        const heading = document.createElement("summary");
+        heading.style.cssText = "cursor:pointer;font-weight:600;margin:10px 0";
+        heading.textContent = label+" ("+members.length+")";
+        const names = document.createElement("ul");
+        for (const person of members) {
+          const item = document.createElement("li");
+          item.textContent = person.name;
+          names.append(item);
+        }
+        section.append(heading,members.length ? names : "None");
+        groups.append(section);
+      }
       zero.querySelector("small").textContent = size > coverage
         ? `${coverage} of ${size} students identified. Add missing names under Class list on the dashboard.`
         : "Based on the current class list, enrolments and retained activity.";
@@ -2964,7 +2984,7 @@ function messageMarkup(r) {
 function privacy(m, preview = false) {
   const c = preview ? m.draft : cfg(m);
   shell(
-    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>Module instructors, authorised collaborators and platform administrators can see your Google display name, daily question counts and the questions and answers associated with your name for each date while those conversations are retained. The list resets at midnight UTC.</p><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Download my conversations (CSV)</button><button id="erasure">Request permanent erasure</button></div></article>`,
+    `<article class="privacy"><a href="#/${preview ? "preview" : "t"}/${m.id}">← Return to tutor</a><h1>Your questions & privacy</h1><h2>What is recorded</h2><p>Your question, tutor response, authenticated student ID, module and conversation identifiers, timestamp, request status, model and configuration versions, retrieved source excerpts, response time, returned token usage and feedback. If you submit a report, the module team can see the linked exchange and respond in your chat. If you request an email reply, your verified address is included in the report. We do not save hidden model reasoning or provider secrets in conversation records.</p><h2>Who can review it</h2><p>Module instructors, authorised collaborators and platform administrators can see whether you have opened this tutor, even if you have not asked a question. Your enrolment records this access, and instructors can export participation reports. They can also see your Google display name, daily question counts and the questions and answers associated with your name for each date while those conversations are retained. The list resets at midnight UTC.</p><p>You can see your own history. Your topic names are private to your account within this tutor. The module owner and explicitly authorized collaborators can review module conversations to improve teaching. Platform administrators have explicit audited administrative privileges. Students cannot see one another’s conversations.</p><h2>Retention & deletion</h2><p>This module retains conversation records for ${c.retentionDays || 90} days after last activity; daily maintenance removes expired conversations. Deleting a conversation or an exchange removes it from your chat. Original and superseded exchanges remain in instructor review records until expiry or erasure. Authorized instructors and administrators can permanently delete a conversation for everyone. You can export your questions or request permanent erasure below. Your instructor reviews erasure requests. Minimal audit metadata is retained for 365 days.</p><h2>What goes to the provider</h2><p>Voice recordings are sent to OpenAI for transcription; this app does not save audio. Original submitted text and English translations are retained with the conversation. Student documents are used for the attached question only; cited excerpts are retained and visible to authorized instructors, while the original file is not saved. The configured primary and backup providers may receive student questions, supporting excerpts and tutor instructions. OpenAI connections may also receive extracted text for embeddings. Direct student names and email addresses are not added to model prompts. Do not include unnecessary personal or sensitive data in your question. Provider retention depends on the service and account settings. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI data controls</a> describe applicable abuse monitoring and account-specific controls.</p><h2>How answers work</h2><p>Answers are generated from selected active module excerpts; the full collection is not sent with every question. Sources are checked against retrieved evidence, but citation relevance and factual accuracy are not guaranteed. Generated practice examples, when enabled by your instructor, are labelled separately. No conversations are automatically used for training or fine-tuning and published instructions are never automatically rewritten.</p><div class="actions"><button id="export-private">Download my conversations (CSV)</button><button id="erasure">Request permanent erasure</button></div></article>`,
     m,
   );
   $("#export-private").onclick = () => run(() => downloadExport(m.id));
