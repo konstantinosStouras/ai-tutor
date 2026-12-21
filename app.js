@@ -1343,7 +1343,6 @@ function showThinking(question, hasFile, signal) {
   const label = row.querySelector('[role="status"]');
   const elapsed = row.querySelector(".elapsed");
   $("#messages").append(row);
-  row.scrollIntoView({ block: "center" });
 
   // Show elapsed-time cues only until the first answer text arrives.
   const task = describeTask(question, hasFile);
@@ -2107,7 +2106,50 @@ function bindQuestionBalance(module, preview, signal) {
   return refresh;
 }
 
-async function chat(m, preview = false, recent = null) {
+// A pinned sources panel can follow the messages on small screens.
+function replyEnd(transcript) {
+  const end = transcript.scrollHeight - transcript.clientHeight;
+  if (!transcript.querySelector(".sources")) return end;
+  const remaining = transcript.querySelector("#messages").getBoundingClientRect().bottom
+    - transcript.getBoundingClientRect().bottom;
+  return Math.max(0, Math.min(end, transcript.scrollTop + remaining));
+}
+
+function trackReply(transcript, signal) {
+  let following = true;
+  let lastTop = transcript.scrollTop;
+  function readScroll() {
+    const top = transcript.scrollTop;
+    if (top < lastTop && top < replyEnd(transcript) - 1) following = false;
+    if (top > lastTop && top >= replyEnd(transcript) - 1) following = true;
+    lastTop = top;
+  }
+  function advance() {
+    if (following) transcript.scrollTop = replyEnd(transcript);
+    lastTop = transcript.scrollTop;
+  }
+  transcript.addEventListener("scroll", readScroll, {passive:true, signal});
+  advance();
+  return {
+    render(update) {
+      // Check for scrolling before painting even if the scroll event is still queued.
+      readScroll();
+      update();
+      advance();
+    },
+    position() {
+      readScroll();
+      if (following) return {following};
+      const draft = transcript.querySelector(".streaming .tutor-prose");
+      const readingDraft = draft && draft.getBoundingClientRect().top < transcript.getBoundingClientRect().bottom;
+      const anchor = readingDraft ? draft : transcript.querySelector(".question");
+      return {following, top:transcript.scrollTop, offset:anchor?.getBoundingClientRect().top, readingDraft};
+    },
+    stop() { transcript.removeEventListener("scroll", readScroll); },
+  };
+}
+
+async function chat(m, preview = false, recent = null, replyPosition = null) {
   const config = preview ? m.draft : m.published;
   if (!config) throw Error("This tutor is not published.");
   if (state.chatModule !== m.id || state.preview !== preview) {
@@ -2351,6 +2393,7 @@ async function chat(m, preview = false, recent = null) {
       lockComposer(true);
       status.textContent = "";
       const stopThinking = showThinking(question, Boolean(file || attachments.length), signal);
+      const tracking = trackReply(transcript, signal);
       const draft = document.createElement("article");
       draft.className = "answer streaming";
       draft.dir = "auto";
@@ -2359,20 +2402,18 @@ async function chat(m, preview = false, recent = null) {
       let partial = "", frame = 0;
       function appendAnswer(delta) {
         if (!current() || signal.aborted || !delta) return;
-        if (!partial) {
-          stopThinking();
-          $("#messages").append(draft);
-        }
         partial += delta;
         if (frame) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (!current() || !draft.isConnected) return;
-          const bottom = $(".composer-dock").getBoundingClientRect().top - 12;
-          const follow = draft.getBoundingClientRect().bottom <= bottom + 48;
-          draft.innerHTML = prose(partial);
-          const overflow = draft.getBoundingClientRect().bottom - bottom;
-          if (follow && overflow > 0) transcript.scrollBy(0, overflow);
+          if (!current() || signal.aborted) return;
+          tracking.render(() => {
+            if (!draft.isConnected) {
+              stopThinking();
+              messages.append(draft);
+            }
+            draft.innerHTML = prose(partial);
+          });
         });
       }
       workingChats.set(conversation, {id:conversation, module:m.id, uid:state.user.uid, preview,
@@ -2419,7 +2460,7 @@ async function chat(m, preview = false, recent = null) {
         }
         state.editing = null;
         state.pending = null;
-        await chat(m, preview, recent);
+        await chat(m, preview, recent, r.error ? null : tracking.position());
         if (r.error && route === renderSequence && conversation === state.conversation)
           notify(r.error.message + (replaces ? " Your original exchange is unchanged." : ""));
       } catch (error) {
@@ -2443,6 +2484,7 @@ async function chat(m, preview = false, recent = null) {
         );
       } finally {
         workingChats.delete(conversation);
+        tracking.stop();
         refreshHistory();
         cancelAnimationFrame(frame);
         box.form.dataset.busy = "false";
@@ -2647,6 +2689,14 @@ async function chat(m, preview = false, recent = null) {
     const target=[...document.querySelectorAll("[data-report]")].find(b=>b.dataset.report===request);
     target?.focus({preventScroll:true});
     target?.scrollIntoView({block:"center"});
+  } else if (replyPosition) {
+    if (replyPosition.following) transcript.scrollTop = replyEnd(transcript);
+    else {
+      const anchor = transcript.querySelector(replyPosition.readingDraft
+        ? ".answer:last-child .tutor-prose" : ".question");
+      transcript.scrollTop = anchor && replyPosition.offset != null
+        ? transcript.scrollTop + anchor.getBoundingClientRect().top - replyPosition.offset : replyPosition.top;
+    }
   } else if (state.messages.length || state.editing) {
     const target=state.editing ? box : $("#messages .answer:last-child");
     if(target)target.scrollIntoView({block:state.editing?"center":"start"});
