@@ -1363,7 +1363,11 @@ $("#close-source").onclick = () => $("#source").close();
 function composer(paused, preview) {
   const disabled = paused ? "disabled" : "";
   const send = state.editing ? "Save & regenerate" : "Send question";
-  return `<div class="composer-dock"><form id="ask" class="composer">
+  return `<div class="composer-dock">
+    <button type="button" class="jump-latest" title="Jump to latest answer" aria-label="Jump to latest answer" aria-controls="messages" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+    </button>
+    <form id="ask" class="composer">
     <textarea id="question" rows="2" maxlength="4000" required aria-label="Ask about your module" placeholder="${state.messages.length ? "Ask a follow-up question…" : "Ask about your module…"}" ${disabled}></textarea>
     <div class="composer-tools">
       <button id="add-file" type="button" aria-expanded="false" aria-controls="file-options" aria-label="Add attachment" title="Add attachment" ${disabled}>+</button>
@@ -2315,6 +2319,18 @@ async function chat(m, preview = false, recent = null, replyPosition = null) {
   const chatPanel = dock.parentElement;
   while (chatPanel.firstChild !== dock) transcript.append(chatPanel.firstChild);
   dock.before(transcript);
+  const jump = dock.querySelector(".jump-latest");
+  function updateJump() {
+    jump.hidden = transcript.scrollTop >= replyEnd(transcript) - 1 ||
+      !transcript.querySelector(".answer, #thinking");
+  }
+  transcript.addEventListener("scroll", updateJump, {passive:true, signal});
+  jump.onmousedown = e => e.preventDefault();
+  jump.onclick = () => {
+    if (document.activeElement !== box) transcript.focus({preventScroll:true});
+    transcript.scrollTop = replyEnd(transcript);
+    updateJump();
+  };
   // Keep the last line in sight as a draft grows, without jumping while reading older replies.
   let previousHeight = transcript.clientHeight;
   const followBottom = new ResizeObserver(() => {
@@ -2322,8 +2338,10 @@ async function chat(m, preview = false, recent = null, replyPosition = null) {
     if (height < previousHeight && transcript.scrollTop + previousHeight >= transcript.scrollHeight - 2)
       transcript.scrollTop = transcript.scrollHeight;
     previousHeight = height;
+    updateJump();
   });
   followBottom.observe(transcript);
+  followBottom.observe($("#messages"));
   signal.addEventListener("abort", () => followBottom.disconnect(), {once:true});
   // Some mobile keyboards shrink only the visual viewport.
   const viewport = window.visualViewport;

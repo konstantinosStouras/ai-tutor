@@ -125,6 +125,12 @@
   background:var(--paper);
   padding-bottom:max(6px,env(safe-area-inset-bottom));
 }
+.chat-shell .jump-latest:not([hidden]){
+  position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:2;
+  display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;
+  background:var(--surface);color:var(--green);border:1px solid var(--line);box-shadow:0 2px 8px #102e2626;
+}
+.chat-shell .jump-latest:is(:hover,:focus-visible){background:var(--green);color:white}
 .chat-shell .composer{background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:0 4px 20px #102e2610;padding:10px 12px}
 .chat-shell .composer:focus-within{border-color:var(--green);box-shadow:0 0 0 3px var(--wash)}
 .chat-shell #question{font-size:16px;line-height:1.5;min-height:48px;color:var(--ink);background:transparent}
