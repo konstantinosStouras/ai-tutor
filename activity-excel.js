@@ -57,14 +57,15 @@ export async function activityWorkbook(title, day, end, students) {
       ws.autoFilter = {from:{row:3,column:1},to:{row:row.number,column:headers.length}};
     };
   }
-  const summary = sheet("Students",["Student no.","Student name","Questions","Tutor access (all time)","Question activity"],[18,40,19,30,46]);
+  const summary = sheet("Students",["Student no.","Student name","Questions","Tutor access (all time)","Question activity","First access (UTC)","Last access (UTC)"],[18,40,19,30,46,27,27]);
   const detail = sheet("Questions and answers",["Student no.","Student name","Asked (UTC)","Question no.","Question","Tutor answer","Practice example","Status","Part"],[18,27,25,19,45,75,44,19,12]);
-  students.forEach(({name,exchanges,activity},i)=>{
+  const accessDate = stamp => Number.isFinite(stamp) ? new Date(Math.floor(stamp/1000)*1000) : null;
+  students.forEach(({name,exchanges,activity,firstAccessAt,lastAccessAt},i)=>{
     const access = exchanges.length || activity==="visited" || activity==="outside" ? "Signed in to tutor"
       : activity==="noAccess" ? "No recorded tutor access" : "Unavailable";
     const participation = exchanges.length ? "Asked during selected dates"
       : activity==="outside" ? "Asked only outside selected dates" : "No recorded questions";
-    summary([i+1,name,exchanges.length,access,participation]);
+    summary([i+1,name,exchanges.length,access,participation,accessDate(firstAccessAt),accessDate(lastAccessAt)]);
     exchanges.forEach((r,j)=>{
       const fields = [r.question,r.answer,r.example].map(parts);
       const count = Math.max(...fields.map(f=>f.length));
