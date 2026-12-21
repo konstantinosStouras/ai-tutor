@@ -734,9 +734,17 @@ async function admin(m, tab = "overview", reviewGroup) {
       <div id="review-${c.id}"></div></article>`).join("")}</div>` : `<div class="empty">No conversations in ${label} yet.</div>`}`;
   }
   if (tab === "analytics") {
-    const a = await api("analytics", { module: m.id });
-    content = `<h2>Module usage</h2><div class="metrics">${[
-      ["Active students", a.students],
+    const [group, label] = reviewGroups.find(([key]) => key === reviewGroup) || reviewGroups[0];
+    const students = group === "students";
+    const a = await api("analytics", { module: m.id, group });
+    if (!students && a.group !== group) throw Error("Instructor analytics are unavailable. Please refresh.");
+    content = `<nav class="tabs" aria-label="Analytics groups">${reviewGroups.map(([key,name]) =>
+      `<a href="#/admin/${m.id}/analytics/${key}" ${key === group ? 'class="active" aria-current="page"' : ""}>${name}</a>`
+    ).join("")}</nav>
+    <h2>${students ? "Module usage" : label + " history"}</h2>
+    ${students ? "" : `<p>Includes all retained ${group === "draft" ? "draft previews" : "View as Student conversations"} in this module. Excluded from student analytics and daily quotas.</p>`}
+    <div class="metrics">${[
+      students ? ["Active students", a.students] : ["Active instructors", a.instructors],
       ["Conversations", a.conversations],
       ["Questions", a.questions],
       ["Questions the materials couldn’t answer", a.insufficient],
@@ -748,16 +756,20 @@ async function admin(m, tab = "overview", reviewGroup) {
       .map(([k, v]) => `<div class="metric"><strong>${v}</strong>${k}</div>`)
       .join(
         "",
-      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p><h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p><h3>Questions over time</h3><table><tbody>${
+      )}</div><p class="muted">${esc(a.costNote)} Token totals include only usage returned by successful generation calls. Embedding usage is recorded per request separately.</p>
+    ${students ? `<h3>Instructor questions today</h3><p>View as Student: <strong>${Number(a.todayInstructorQuestions || 0).toLocaleString("en-IE")}</strong> · Draft previews: <strong>${Number(a.todayPreviews || 0).toLocaleString("en-IE")}</strong></p><p>Both are excluded from daily quotas and student analytics.</p>`
+      : `<h3>Questions today (UTC)</h3><p>${group === "draft" ? a.todayPreviews : a.todayInstructorQuestions}</p>`}
+    <h3>Questions over time</h3><table><thead><tr><th>Date (UTC)</th><th>Questions</th></tr></thead><tbody>${
       Object.entries(a.days)
+        .sort(([a],[b]) => b.localeCompare(a))
         .map(([day, count]) => `<tr><td>${day}</td><td>${count}</td></tr>`)
         .join("") || "<tr><td>No activity yet.</td></tr>"
     }</tbody></table><h3>Feedback & reported issues</h3>${a.feedback.map((f) => `<article class="card"><strong>${esc(f.rating)}</strong><p>${esc(f.question)}</p><p>${esc(f.issue)}</p></article>`).join("") || "<p>No feedback yet.</p>"}`;
-    if (a.todayQuestions >= a.dailyQuota * 0.8)
+    if (students && a.todayQuestions >= a.dailyQuota * 0.8)
       content =
         `<div class="warning">Usage warning: ${a.todayQuestions} of ${a.dailyQuota} daily questions used. The server will enforce the daily request quota.</div>` +
         content;
-    content +=
+    if (students) content +=
       '<section class="card"><h3>Improve your tutor</h3><p>Explicitly send up to 80 module questions without student identifiers to your provider for draft improvement suggestions. This does not train a model or change published instructions.</p><button data-action="suggestImprovements">Suggest tutor improvements</button><div id="improvement-suggestions"></div></section>';
   }
   if (sequence !== renderSequence) return;
