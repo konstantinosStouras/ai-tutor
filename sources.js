@@ -157,7 +157,7 @@ export function fileListEntries(files) {
   return entries.filter(f=>!f.path.split("/").some(part=>part.startsWith(".")||part.startsWith("~$")));
 }
 const sensitive = /grading|gradebook|admin|reimbursement|student|submission|taxidia|exam|answer.key|solutions?|marks|confidential|private|roster|assessment|(?:^|[\W_])(?:tn|sol|\d{8,10})(?:[\W_]|$)|(?:with|teaching)[\s_-]+notes|teacher|instructor|assignment|feedback|script\b|teaching with|\.xlsx$/i;
-export async function classify(items,mode,collectionId,materials,valid=()=>true) {
+export async function classify(items,mode,collectionId,materials,valid=()=>true,owner) {
   if(items.length>1000)throw Error("Choose a smaller folder with at most 1,000 files.");
   const collection=await digest(JSON.stringify([mode,collectionId]));
   const active=materials.filter(m=>m.state!=="removed");
@@ -187,8 +187,10 @@ export async function classify(items,mode,collectionId,materials,valid=()=>true)
       locked:!replaceable,replaces:replaceable?prior.id:undefined};
   });
   const keys=new Set(entries.map(f=>f.key));
-  const missing=rows.filter(m=>m.importCollection===collection&&!keys.has(m.importKey)).map(m=>m.filename);
-  return {entries,missing};
+  const absent=active.filter(m=>m.importCollection===collection&&m.importKey&&!keys.has(m.importKey)&&(!owner||m.authorizedBy===owner));
+  const missing=absent.map(m=>m.filename);
+  const removals=mode==="local"?absent.filter(m=>m.audience==="students").map(({id,filename})=>({id,filename})):[];
+  return {entries,missing,removals};
 }
 export async function stageData(entry) {
   const blob=await entry.read();

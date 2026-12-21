@@ -4,7 +4,7 @@ import { prose } from "./prose.js?v=20261219f1";
 import { reportPage, inbox } from "./reports.js?v=20261220shots1";
 import { groups, place, excerpts, sourcePage } from "./reader.js?v=20261221focus4";
 import { workflow, studio, publication, capacity, reminder } from "./studio.js?v=20261219f1";
-import { folderFields, bindFolders } from "./folders.js?v=20261218p1";
+import { folderFields, bindFolders, sharedFolderFields, bindSharedFolder } from "./folders.js?v=folderfix1";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -820,7 +820,7 @@ async function admin(m, tab = "overview", reviewGroup, period = "") {
   let initialMaterials;
   if (tab === "materials") {
     initialMaterials = await api("materials", { module: m.id });
-    content = `<form id="upload" class="card form"><h2>Add teaching materials</h2>
+    content = `${sharedFolderFields}<form id="upload" class="card form"><h2>Add teaching materials</h2>
       <div><label for="material-source">Source</label><select id="material-source" name="mode"><option value="files">Upload files</option><option value="local">Connect a folder on this device</option><option value="picker">Choose from Google Drive</option><option value="dropbox">Dropbox folder</option><option value="links">Dropbox or Google Drive PDF links</option></select></div>
       ${folderFields}
       <div id="file-fields"><label>Files<input name="file" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.txt,.md" required></label><small>PDF, DOCX, PPTX, XLSX, TXT or Markdown. Excel indexes visible values only. Remove private data before upload.</small></div>
@@ -1135,6 +1135,7 @@ function bindReviewSelection(module, sequence) {
 function bindMaterials(moduleId, initial) {
   const form = $("#upload"), table = $("#material-rows"), summary = $("#index-summary");
   const status = $("#upload-progress"), errors = $("#upload-errors");
+  bindSharedFolder({moduleId,api,refreshRows});
   const cloud = bindFolders({ form, moduleId, api, esc, run, refreshRows, epoch: () => authEpoch,
     user: state.user });
   function visibility() {

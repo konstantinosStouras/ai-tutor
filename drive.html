@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>Return to Module Tutor</title>
+</head>
+<body>
+  <p>Return to the tutor to finish connecting Google Drive.</p>
+  <script>
+    const query=new URLSearchParams(location.search);
+    history.replaceState(null,"",location.pathname);
+    const data={type:"tutor-drive",state:query.get("state"),code:query.get("code")};
+    if(data.state){
+      if(window.BroadcastChannel){
+        const channel=new BroadcastChannel(data.type+"-"+data.state);
+        channel.postMessage(data);
+        channel.close();
+      }
+      window.opener?.postMessage(data,location.origin);
+      window.close();
+    }
+  </script>
+</body>
+</html>
