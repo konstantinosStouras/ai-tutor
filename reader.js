@@ -25,7 +25,7 @@ function displayText(value, source) {
       word=>word.replace(/[- ]/g,"")).replace(/(\w) +([’']s)\b/g,"$1$2");
     // Disambiguate collapsed fractions only for an identifiable equation.
     if(/\b(?:newsvendor|underage|overage|critical ratio)\b/i.test(text+" "+source.filename)){
-      text=text.replace(/\bCR\s*:?=\s*C\s*[uᵤ]\s*C\s*[uᵤ]\s*\+\s*C\s*[oₒ]\b/gi,"CR = Cᵤ / (Cᵤ + Cₒ)")
+      text=text.replace(/σ\s+2(?=\s*\))/g,"σ²").replace(/\bCR\s*:?=\s*C\s*[uᵤ]\s*C\s*[uᵤ]\s*\+\s*C\s*[oₒ]\b/gi,"CR = Cᵤ / (Cᵤ + Cₒ)")
         .replace(/\bC\s+u\b/g,"Cᵤ").replace(/\bC\s+o\b/g,"Cₒ");
     }
   }
@@ -248,7 +248,7 @@ export function excerpts(sources, message={}, limit=2, multiple=false) {
   for(const [index,source] of sources.entries()){
     let content=displayText(source.text,source).replace(/^AI interpretation of visible content\. Verify details against the original\.\s*/,"");
     if(!content || brokenMath(content))continue;
-    if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && prosePage(content)){
+    if(!multiple && !visual(source) && /^Page \d+/.test(source.locator) && (prosePage(content)||equations(content,message).length)){
       let hits=equations(content,message); if(!hits.length)hits=evidence(content,message,[source]);
       if(hits.length){
         for(const hit of hits)options.push({...hit,index,visual:false,prefix:hit.start>0,suffix:hit.end<content.length});
@@ -448,7 +448,7 @@ function textPage(records,message,esc) {
   return sheets.map(sheet=>{
     const candidates=sheet.visual?images:native;
     const text=displayText(sheet.text,candidates[0]||records[0]);
-    if(!sheet.visual && records.some(r=>/^Page \d+/.test(r.locator)) && prosePage(text)){
+    if(!sheet.visual && records.some(r=>/^Page \d+/.test(r.locator)) && (prosePage(text)||equations(text,message).length)){
       let hits=equations(text,message); if(!hits.length)hits=evidence(text,message,candidates);
       return '<section class="reader-context" dir="auto">'+(hits.length ? pageBody(text,hits,esc) : documentBody(text,[],esc))+'</section>';
     }

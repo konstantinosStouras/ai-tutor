@@ -127,3 +127,8 @@ test("Word reflows with safe text and a retained image",()=>{
   assert.match(html,/word-preview/);assert.match(html,/Title:<\/p><p>Link:/);
   assert.match(html,/View saved image/);assert.doesNotMatch(html,/<img>/);
 });
+test("formula evidence takes priority even on a bullet page",()=>{
+ const text="• Demand Q = μ + z · σ • Expected leftover inventory is the average leftover inventory.";
+ const html=sourcePage([{locator:"Page 2",text}],{question:"Calculate the optimal order",answer:text},s=>s);
+ assert.deepEqual([...html.matchAll(/<mark[^>]*>(.*?)<\/mark>/g)].map(m=>m[1]),["Q = μ + z · σ"]);
+});
