@@ -278,12 +278,15 @@ html:has(.student-shortcuts):has(.history-closed) { scroll-padding-top:56px; }
 
 .chat-shell .sidebar .history [data-recent] { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
 
+.chat-shell #module-switch { text-overflow:ellipsis; }
+.chat-shell .history-row[data-topic-root] { gap:8px; }
+
 /* Preserve space for the conversation list on short screens. */
 @media(max-height:600px) {
-  .chat-shell #module-navigation { padding-block:6px; gap:4px; }
-  .chat-shell #module-navigation #collapse-history { top:3px; }
+  .chat-shell #module-navigation { padding-block:12px 6px; gap:12px; }
+  .chat-shell #module-navigation #collapse-history { top:12px; }
   .chat-shell #module-navigation .brand { margin:0; font-size:18px; }
-  .chat-shell #module-navigation .history { min-height:48px; margin-top:0; }
+  .chat-shell #module-navigation .history { min-height:48px; margin-top:4px; }
   .chat-shell #module-navigation .account { padding-top:2px; gap:2px; }
   .chat-shell #module-navigation .account summary { margin:0; padding-block:3px; }
   .chat-shell #module-navigation .account details[open] {
@@ -311,6 +314,7 @@ html:has(.student-shortcuts):has(.history-closed) { scroll-padding-top:56px; }
 @media(max-height:440px) and (max-width:1050px) and (min-width:480px) {
   .chat-shell #module-navigation {
     display:grid;
+    gap:8px 12px;
     grid-template-columns:minmax(0,1fr) auto;
     grid-template-rows:auto auto 1fr auto;
   }
