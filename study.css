@@ -74,9 +74,10 @@
 .preferences input[type=color]{width:46px;height:40px;padding:3px}
 .preferences p{font-size:14px;color:var(--muted)}
 .preferences .done{float:right;margin-top:12px}
-.chat-shell .chat-layout{max-width:880px;margin:auto}
+.chat-shell .main:has(.chat-layout){display:flex;flex-direction:column;padding-bottom:0}
+.chat-shell .chat-layout{width:100%;max-width:880px;margin-inline:auto;flex:1 0 auto;min-height:0}
 .chat-shell .chat-layout:has(.sources){max-width:1280px}
-.chat-shell .chat{width:100%;max-width:880px;margin:auto;margin-top:0}
+.chat-shell .chat{width:100%;max-width:880px;margin:0 auto;align-self:stretch;min-height:0}
 .chat-shell .topline{border-bottom:1px solid var(--line);padding-bottom:12px}
 .chat-shell .topline h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.6px}
 .chat-shell .topline p{margin:5px 0;font-size:14px}
@@ -105,7 +106,13 @@
 .chat-shell .sources .close-sources{margin:0}
 .chat-shell .sources .source-card{color:var(--ink);background:var(--surface)}
 .chat-shell mark,#source.reading mark{background:#f8e5a5;color:#443415}
-.chat-shell .composer-dock{background:linear-gradient(transparent,var(--paper) 12px);padding-bottom:max(6px,env(safe-area-inset-bottom))}
+.chat-shell .composer-dock{
+  flex:none;
+  bottom:var(--keyboard-gap,0px);
+  margin-bottom:var(--keyboard-gap,0px);
+  background:linear-gradient(transparent,var(--paper) 12px);
+  padding-bottom:max(6px,env(safe-area-inset-bottom));
+}
 .chat-shell .composer{background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:0 4px 20px #102e2610;padding:10px 12px}
 .chat-shell .composer:focus-within{border-color:var(--green);box-shadow:0 0 0 3px var(--wash)}
 .chat-shell #question{font-size:16px;line-height:1.5;min-height:48px;color:var(--ink);background:transparent}

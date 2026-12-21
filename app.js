@@ -2117,6 +2117,19 @@ async function chat(m, preview = false, recent = null) {
   const { signal } = sidebarEvents;
   const refreshBalance = bindQuestionBalance(m.id, preview, signal);
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
+  const dock = box.closest(".composer-dock");
+  dock.append($(".ai-note"));
+  // Some mobile keyboards shrink only the visual viewport.
+  const viewport = window.visualViewport;
+  function positionQuestion() {
+    const gap = document.activeElement === box && viewport?.scale === 1
+      ? Math.max(0, Math.round(innerHeight - viewport.height - viewport.offsetTop)) : 0;
+    dock.style.setProperty("--keyboard-gap", gap + "px");
+  }
+  viewport?.addEventListener("resize", positionQuestion, {signal});
+  viewport?.addEventListener("scroll", positionQuestion, {signal});
+  box.addEventListener("focus", positionQuestion);
+  box.addEventListener("blur", positionQuestion);
   function fitQuestion() {
     box.style.height = "auto";
     box.style.height = box.scrollHeight + "px";
@@ -2366,6 +2379,15 @@ async function chat(m, preview = false, recent = null) {
     });
   };
   const layout = $(".chat-layout");
+  // Stacked sources must scroll inside the same section as the sticky form.
+  const stackedSources = matchMedia("(max-width:1050px)");
+  function placeSources() {
+    const panel = layout.querySelector(".sources");
+    if (!panel) return;
+    if (stackedSources.matches) dock.before(panel);
+    else layout.append(panel);
+  }
+  stackedSources.addEventListener("change", placeSources, {signal});
   function clearSources() {
     layout.querySelector(".sources")?.remove();
     layout.querySelector(".sources-divider")?.remove();
@@ -2380,6 +2402,7 @@ async function chat(m, preview = false, recent = null) {
     divider.setAttribute("aria-orientation","vertical");
     const panel = layout.querySelector(".sources");
     panel.before(divider);
+    placeSources();
     const resize = width => {
       const percent = Math.max(25,Math.min(55,100 * width / layout.clientWidth));
       layout.style.setProperty("--sources-width", percent + "%");
