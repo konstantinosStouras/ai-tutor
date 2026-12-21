@@ -2161,6 +2161,24 @@ async function chat(m, preview = false, recent = null) {
   const box = $("#question"), status = $("#voice-status"), button = $("#dictate");
   const dock = box.closest(".composer-dock");
   dock.append($(".ai-note"));
+  const transcript = document.createElement("div");
+  transcript.className = "chat-scroll";
+  transcript.tabIndex = 0;
+  transcript.setAttribute("role", "region");
+  transcript.setAttribute("aria-label", "Conversation");
+  const chatPanel = dock.parentElement;
+  while (chatPanel.firstChild !== dock) transcript.append(chatPanel.firstChild);
+  dock.before(transcript);
+  // Keep the last line in sight as a draft grows, without jumping while reading older replies.
+  let previousHeight = transcript.clientHeight;
+  const followBottom = new ResizeObserver(() => {
+    const height = transcript.clientHeight;
+    if (height < previousHeight && transcript.scrollTop + previousHeight >= transcript.scrollHeight - 2)
+      transcript.scrollTop = transcript.scrollHeight;
+    previousHeight = height;
+  });
+  followBottom.observe(transcript);
+  signal.addEventListener("abort", () => followBottom.disconnect(), {once:true});
   // Some mobile keyboards shrink only the visual viewport.
   const viewport = window.visualViewport;
   function positionQuestion() {
@@ -2339,7 +2357,7 @@ async function chat(m, preview = false, recent = null) {
           const follow = draft.getBoundingClientRect().bottom <= bottom + 48;
           draft.innerHTML = prose(partial);
           const overflow = draft.getBoundingClientRect().bottom - bottom;
-          if (follow && overflow > 0) window.scrollBy(0, overflow);
+          if (follow && overflow > 0) transcript.scrollBy(0, overflow);
         });
       }
       workingChats.set(conversation, {id:conversation, module:m.id, uid:state.user.uid, preview,
@@ -2421,12 +2439,12 @@ async function chat(m, preview = false, recent = null) {
     });
   };
   const layout = $(".chat-layout");
-  // Stacked sources must scroll inside the same section as the sticky form.
+  // On smaller screens the sources scroll with the answer, above the form.
   const stackedSources = matchMedia("(max-width:1050px)");
   function placeSources() {
     const panel = layout.querySelector(".sources");
     if (!panel) return;
-    if (stackedSources.matches) dock.before(panel);
+    if (stackedSources.matches) transcript.append(panel);
     else layout.append(panel);
   }
   stackedSources.addEventListener("change", placeSources, {signal});
@@ -2511,7 +2529,7 @@ async function chat(m, preview = false, recent = null) {
     if (!card) return;
     card.focus({preventScroll:true});
     if (matchMedia("(min-width:1051px)").matches) {
-      window.scrollBy(0, button.getBoundingClientRect().top - top);
+      transcript.scrollBy(0, button.getBoundingClientRect().top - top);
       card.closest(".sources").scrollTop = card.offsetTop - 60;
     } else card.scrollIntoView({block:"center"});
   });
@@ -2618,7 +2636,7 @@ async function chat(m, preview = false, recent = null) {
     const target=state.editing ? box : $("#messages .answer:last-child");
     if(target)target.scrollIntoView({block:state.editing?"center":"start"});
   } else if (recent === null) {
-    window.scrollTo(0,0);
+    transcript.scrollTop = 0;
   }
 }
 function englishMarkup(r) {
